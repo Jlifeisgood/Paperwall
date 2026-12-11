@@ -4,3 +4,5 @@ obj/
 .mono/
 *.user
 *.suo
+dist/
+godot/export_presets.cfg

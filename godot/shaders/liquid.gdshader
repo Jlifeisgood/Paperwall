@@ -1,4 +1,4 @@
-﻿shader_type canvas_item;
+shader_type canvas_item;
 // Жидкая обложка + неон по краям + виньетка + зерно. Все числа можно крутить в Main.cs / на лету.
 
 uniform sampler2D cover : source_color, filter_linear_mipmap, repeat_enable;

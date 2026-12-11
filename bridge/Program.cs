@@ -152,7 +152,8 @@ class Program
             try
             {
                 var psi = new System.Diagnostics.ProcessStartInfo(godot) { UseShellExecute = false };
-                foreach (var a in new[] { "--path", proj, "--", "--layered" }) psi.ArgumentList.Add(a);
+                var gargs = string.IsNullOrEmpty(proj) || proj == "-" ? new[] { "--", "--layered" } : new[] { "--path", proj, "--", "--layered" };
+                foreach (var a in gargs) psi.ArgumentList.Add(a);
                 using var pr = System.Diagnostics.Process.Start(psi)!;
                 GodotProc = pr;
                 Log($"сторож: Godot запущен (pid {pr.Id})");
@@ -183,6 +184,9 @@ class Program
         Directory.CreateDirectory(Dir);
         Log("мост запущен");
         // сторож: --run "<godot.exe>" "<папка проекта>" — запускает Godot и перезапускает при падении (не чаще 4 раз за 2 минуты)
+        // без аргументов: рядом лежит Paperwall-Wallpaper.exe (релизная сборка) — запускаем его под сторожем
+        var sibling = Path.Combine(AppContext.BaseDirectory, "Paperwall-Wallpaper.exe");
+        if (args.Length == 0 && File.Exists(sibling)) args = new[] { "--run", sibling, "-" };
         int ri = Array.IndexOf(args, "--run");
         if (ri >= 0 && args.Length > ri + 2) { RunArgs = args.Skip(ri).Take(3).ToArray(); _ = Task.Run(() => Watch(args[ri + 1], args[ri + 2])); }
         Tray.Start(); Weather.Start(); Immersive.Start(); try { Audio.Start(); Log("звук: захват включён"); } catch (Exception e) { Log("звук: ошибка " + e.Message); }
@@ -240,6 +244,7 @@ class Program
         }
     }
 }
+
 
 
 
