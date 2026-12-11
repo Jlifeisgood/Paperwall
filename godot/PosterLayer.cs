@@ -68,7 +68,7 @@ public partial class PosterLayer : StyleBase
             }
         }
         float W = Size.X, H = Size.Y, S = MathF.Round(H * 0.135f), AX = W * 0.5f, AY = H * 0.5f;
-        var cream = new Color((244 * 0.8f + Neon.R * 255 * 0.2f) / 255, (236 * 0.8f + Neon.G * 255 * 0.2f) / 255, (214 * 0.8f + Neon.B * 255 * 0.2f) / 255);
+        var cream = Mono ? new Color(0.94f, 0.94f, 0.95f) : new Color((244 * 0.8f + Neon.R * 255 * 0.2f) / 255, (236 * 0.8f + Neon.G * 255 * 0.2f) / 255, (214 * 0.8f + Neon.B * 255 * 0.2f) / 255);
         var ink = new Color(Neon.R * 0.12f, Neon.G * 0.12f, Neon.B * 0.12f);
         DrawSubtitles(all, upto, W, H);
         if (prev != null) { float kk = (float)((now - prevAt) / 260); if (kk < 1) DrawChunk(prev.Value.c, prev.Value.w, prev.Value.born, prev.Value.emoji, kk, prev.Value.dir, 0, now, S, AX, AY, cream, ink); else prev = null; }
@@ -182,6 +182,7 @@ public partial class PosterLayer : StyleBase
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
     }
 }
+
 
 
 

@@ -15,6 +15,7 @@ uniform float blur_lod = 4.2;
 uniform float neon_width = 0.075;
 uniform float grain_amt = 0.045;
 uniform float poster_tone = 0.0;
+uniform float cover_sat = 0.5;   // насыщенность обложки: у чёрно-белых обложек цвет не выдумываем
 uniform float drop = 0.0;        // дроп: вспышка, кольцо и лучи
 uniform float taskbar = 0.043;      // доля высоты, которую занимает панель задач
 
@@ -41,7 +42,7 @@ float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a
 void fragment() {
 	vec2 uv = (UV - 0.5) * (1.0 - 0.05 * drop) + 0.5;
 	float asp = 1.7778;
-	vec3 base = vec3(tint.r * 0.25, tint.g * 0.2, tint.b * 0.3 + 0.04);
+	vec3 base = vec3(tint.r * 0.25, tint.g * 0.2, tint.b * 0.3 + 0.04 * smoothstep(0.06, 0.3, cover_sat));
 	// цветные пятна
 	for (int i = 0; i < 3; i++) {
 		float fi = float(i);
@@ -62,7 +63,7 @@ void fragment() {
 		col = mix(base * 0.4, L, 0.9) * (0.8 + 0.25 * bass);
 		// насыщенность
 		float g = dot(col, vec3(0.299, 0.587, 0.114));
-		col = mix(vec3(g), col, 1.7);
+		col = mix(vec3(g), col, mix(1.0, 1.7, smoothstep(0.06, 0.3, cover_sat)));
 	}
 	// светящиеся точки, поднимаются вверх, ярче на басу
 	for (int i = 0; i < 6; i++) {
@@ -75,14 +76,16 @@ void fragment() {
 	}
 	if (poster_tone > 0.01) {   // единая тёплая гамма под текст
 		float lum = dot(col, vec3(0.299, 0.587, 0.114));
-		vec3 warm = mix(neon, vec3(0.94, 0.84, 0.67), 0.45);
+		vec3 warm = mix(vec3(0.82), mix(neon, vec3(0.94, 0.84, 0.67), 0.45), smoothstep(0.06, 0.3, cover_sat));
 		col = mix(col, vec3(lum) * warm * 1.7, 0.75 * poster_tone);
 	}
+	// чёрно-белые обложки (как у EsDeeKid): тёмная, почти чёрная тема
+	col *= mix(0.5, 1.0, smoothstep(0.06, 0.3, cover_sat));
 	// виньетка
 	float v = smoothstep(0.2, 0.9, length((uv - 0.5) * vec2(asp * 0.8, 1.0)));
 	col *= mix(0.7, 0.3, v);
 	// низ экрана (панель задач) спокойнее
-	col *= 1.0 - 0.5 * smoothstep(0.78, 1.0, uv.y);
+	col *= 1.0 - 0.5 * smoothstep(0.78, 1.0, uv.y) * clamp(taskbar / 0.043, 0.0, 1.0);
 
 	// неон по краям (рамка над панелью задач)
 	float bottom = 1.0 - taskbar;
@@ -119,6 +122,10 @@ void fragment() {
 	col += (hash(uv * vec2(1920.0, 1080.0) + fract(tm) * 100.0) - 0.5) * grain_amt;
 	COLOR = vec4(col, 1.0);
 }
+
+
+
+
 
 
 

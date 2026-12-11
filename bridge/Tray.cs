@@ -27,6 +27,11 @@ static class Tray
         }
         catch (Exception e) { Program.Log("стиль: ошибка " + e.Message); }
     }
+    static void SetBool(string key, bool v)
+    {
+        try { var n = File.Exists(SettingsPath) ? JsonNode.Parse(File.ReadAllText(SettingsPath))!.AsObject() : new JsonObject(); n[key] = v; File.WriteAllText(SettingsPath, n.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })); }
+        catch (Exception e) { Program.Log("настройка: ошибка " + e.Message); }
+    }
     static void SetArtistStyle(string? id)
     {
         var a = Program.CurrentArtist; if (a == "") return;
@@ -82,6 +87,11 @@ static class Tray
             foreach (var (id, name) in Styles) { if (id == "auto") continue; var ai = new ToolStripMenuItem(name); ai.Click += (_, _) => SetArtistStyle(id); art.DropDownItems.Add(ai); }
             var reset = new ToolStripMenuItem("Сбросить (выбирать автоматически)"); reset.Click += (_, _) => SetArtistStyle(null); art.DropDownItems.Add(reset);
             menu.Items.Add(art);
+            bool imm = true; try { imm = JsonNode.Parse(File.ReadAllText(SettingsPath))?["скрывать_интерфейс"]?.GetValue<bool>() ?? true; } catch { }
+            Immersive.Enabled = imm;
+            var immI = new ToolStripMenuItem("Прятать значки и панель во время песни") { Checked = imm, CheckOnClick = true };
+            immI.CheckedChanged += (_, _) => { Immersive.Enabled = immI.Checked; SetBool("скрывать_интерфейс", immI.Checked); };
+            menu.Items.Add(immI);
             var auto = new ToolStripMenuItem("Запускать при входе в Windows") { Checked = AutoStartOn(), CheckOnClick = true, Enabled = Program.RunArgs.Length == 3 };
             auto.CheckedChanged += (_, _) => SetAutoStart(auto.Checked);
             menu.Items.Add(auto);
@@ -95,6 +105,7 @@ static class Tray
         t.SetApartmentState(ApartmentState.STA); t.Start();
     }
 }
+
 
 
 

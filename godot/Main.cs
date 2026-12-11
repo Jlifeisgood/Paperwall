@@ -60,12 +60,13 @@ public partial class Main : Control
             testWx = d.ContainsKey("погода_тест") ? (int)d["погода_тест"].AsDouble() : -1;
             if (d.ContainsKey("осадки")) precip.Enabled = d["осадки"].AsBool();
             if (d.ContainsKey("ползунок")) progress.Show = d["ползунок"].AsBool();
+            clockDuringSong = d.ContainsKey("часы_во_время_песен") && d["часы_во_время_песен"].AsBool();
             if (d.ContainsKey("часы")) clock.Show = d["часы"].AsBool();
             if (d.ContainsKey("размер_строки")) PosterLayer.SubSize = (float)d["размер_строки"].AsDouble();
             if (d.ContainsKey("положение_строки")) PosterLayer.SubY = (float)d["положение_строки"].AsDouble();
         } catch { }
     }
-    void ApplyStyle() { foreach (var kv in styles) { bool on = kv.Key == style; kv.Value.Visible = on; kv.Value.SetProcess(on); } GD.Print("стиль: " + style); }
+    void ApplyStyle() { if (clock != null) clock.Dark = style == "book"; foreach (var kv in styles) { bool on = kv.Key == style; kv.Value.Visible = on; kv.Value.SetProcess(on); } GD.Print("стиль: " + style); }
     bool noMusic, idleApplied;
     // без музыки: цвета меняются по времени суток
     void IdlePalette()
@@ -126,12 +127,7 @@ public partial class Main : Control
     void SetCover(Image img)
     {
         // средний цвет и яркий цвет для неона
-        var small = (Image)img.Duplicate(); small.Resize(1, 1, Image.Interpolation.Lanczos);
-        tintTarget = small.GetPixel(0, 0);
-        float mx = Mathf.Max(tintTarget.R, Mathf.Max(tintTarget.G, Mathf.Max(tintTarget.B, 0.01f)));
-        float r = tintTarget.R / mx, g = tintTarget.G / mx, b = tintTarget.B / mx;
-        float lo = Mathf.Min(r, Mathf.Min(g, b)) * 0.35f;
-        neonTarget = new Color(r - lo, g - lo, b - lo);
+        AnalyzeCover(img);
         img.GenerateMipmaps();
         prevTex = curTex; curTex = ImageTexture.CreateFromImage(img); foreach (var s in styles.Values) s.Cover = curTex;
         mat.SetShaderParameter("cover_prev", prevTex ?? curTex);
@@ -186,6 +182,7 @@ public partial class Main : Control
         Receive(); ExtraFps();
         if (gamePaused) return;
         float dt = (float)delta; tm += dt;
+        { float ta = (playing && !noMusic && !clockDuringSong) ? 0f : 1f; clockA += (ta - clockA) * Math.Min(1f, dt * 3f); clock.Modulate = new Color(1, 1, 1, clockA); }
         if (noMusic) { IdlePalette(); mat.SetShaderParameter("has_cover", false); idleApplied = true; }
         else if (idleApplied) { mat.SetShaderParameter("has_cover", curTex != null); idleApplied = false; }
         double nowU = Time.GetUnixTimeFromSystem() * 1000, cp = playing ? posS + Math.Max(0, nowU - posAtMs) / 1000.0 : posS; if (endS > 0) cp = Math.Min(cp, endS);
@@ -211,6 +208,10 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
+
+
+
+
 
 
 

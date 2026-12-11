@@ -7,7 +7,7 @@ using System.Linq;
 public abstract partial class StyleBase : Control
 {
     public LyricsEngine Engine = null!; public string SongKey = ""; public Color Neon = Colors.White; public float Beat; public long OnsetMs;
-    public Texture2D? Cover; public string Artist = "", Title = "";
+    public bool Mono; public Texture2D? Cover; public string Artist = "", Title = "";
     protected static SystemFont MakeFont(int weight, params string[] names)
     {
         var f = new SystemFont { FontNames = names, FontWeight = weight, Antialiasing = TextServer.FontAntialiasing.Gray };
@@ -56,6 +56,7 @@ public partial class DuoLayer : StyleBase
     {
         float r = Neon.R, g = Neon.G, b = Neon.B, mx = Math.Max(r, Math.Max(g, b)), mn = Math.Min(r, Math.Min(g, b));
         Color C(string h) => new Color(h);
+        if (Mono) return (C("#0a0a0c"), C("#f2f2f2"));
         if (mx - mn < 0.1f) return (C("#1c1a92"), C("#c6ff3b"));
         float h2 = mx == r ? ((g - b) / (mx - mn)) % 6 : mx == g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4; h2 = (h2 * 60 + 360) % 360;
         return h2 < 18 ? (C("#d3241c"), C("#ffeccd")) : h2 < 45 ? (C("#ff5b1f"), C("#141443")) : h2 < 70 ? (C("#16163f"), C("#ffd93b")) : h2 < 160 ? (C("#0f3b2c"), C("#ff8c40"))
@@ -287,7 +288,7 @@ public partial class SpotifyLayer : StyleBase
             if (y + l.H < -fs || y > H + fs) continue;
             bool cur = i == Engine.Idx && started; float d = i - Engine.Idx;
             float a = cur ? 1f : d < 0 ? Math.Max(0.16f, 0.42f + d * 0.07f) : Math.Max(0.14f, 0.48f - d * 0.08f);
-            float edge = Math.Clamp((y - H * 0.17f) / (H * 0.1f), 0, 1) * Math.Clamp((H * 0.84f - y) / (H * 0.1f), 0, 1); a *= edge; if (a < 0.02f) continue;
+            float edge = Math.Clamp((y - H * 0.17f) / (H * 0.1f), 0, 1) * Math.Clamp((H * 0.86f - (y + l.H)) / (H * 0.1f), 0, 1); a *= edge; if (a < 0.02f) continue;
             float sc = cur ? 1f : 0.9f;
             DrawSetTransformMatrix(new Transform2D(0, new Vector2(sc, sc), 0, new Vector2(x0, y)));
             for (int k = 0; k < l.Words.Count; k++)
@@ -300,5 +301,7 @@ public partial class SpotifyLayer : StyleBase
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
     }
 }
+
+
 
 

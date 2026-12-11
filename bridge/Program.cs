@@ -185,7 +185,7 @@ class Program
         // сторож: --run "<godot.exe>" "<папка проекта>" — запускает Godot и перезапускает при падении (не чаще 4 раз за 2 минуты)
         int ri = Array.IndexOf(args, "--run");
         if (ri >= 0 && args.Length > ri + 2) { RunArgs = args.Skip(ri).Take(3).ToArray(); _ = Task.Run(() => Watch(args[ri + 1], args[ri + 2])); }
-        Tray.Start(); Weather.Start(); try { Audio.Start(); Log("звук: захват включён"); } catch (Exception e) { Log("звук: ошибка " + e.Message); }
+        Tray.Start(); Weather.Start(); Immersive.Start(); try { Audio.Start(); Log("звук: захват включён"); } catch (Exception e) { Log("звук: ошибка " + e.Message); }
         var udp = new UdpClient(); var ep = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 47800);
         var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
         Buttons.Log = Log; Buttons.Session = () => mgr.GetCurrentSession();
@@ -199,7 +199,7 @@ class Program
                 if (game != lastGame) { Log(game ? "полноэкранная игра: пауза (" + gameWhy + ")" : "игра закрыта: обои работают"); lastGame = game; }
                 object msg;
                 var s = mgr.GetCurrentSession();
-                if (s == null) msg = new { game, has = false, cpu = Cpu.Percent, level = Audio.Level, drag = -1f, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, bass = Audio.Bass, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt };
+                if (s == null) Immersive.Playing = false; if (s == null) msg = new { game, has = false, cpu = Cpu.Percent, imm = Immersive.IsHidden, level = Audio.Level, drag = -1f, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, bass = Audio.Bass, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt };
                 else
                 {
                     var p = await s.TryGetMediaPropertiesAsync();
@@ -224,12 +224,12 @@ class Program
                         }
                         else coverPath = "";
                     }
-                    if (playing != lastPlaying) { Log(playing ? "музыка играет" : "музыка на паузе"); lastPlaying = playing; }
+                    Immersive.Playing = playing; if (playing != lastPlaying) { Log(playing ? "музыка играет" : "музыка на паузе"); lastPlaying = playing; }
                     msg = new
                     {
                         game, has = true, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, bass = Audio.Bass, level = Audio.Level, app = s.SourceAppUserModelId, title = p.Title, artist = p.Artist, album = p.AlbumTitle,
                         pos = t.Position.TotalSeconds, posAt = t.LastUpdatedTime.ToUnixTimeMilliseconds(), onset = Audio.OnsetMs, lyr = lyrPath, lyrVer, end = t.EndTime.TotalSeconds, playing,
-                        cover = coverPath, coverVer, cpu = Cpu.Percent, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt, drag = Buttons.ShowFrac, at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                        cover = coverPath, coverVer, cpu = Cpu.Percent, imm = Immersive.IsHidden, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt, drag = Buttons.ShowFrac, at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     };
                 }
                 var b = JsonSerializer.SerializeToUtf8Bytes(msg);
@@ -240,6 +240,9 @@ class Program
         }
     }
 }
+
+
+
 
 
 

@@ -5,6 +5,10 @@ using System.Collections.Generic;
 // Дополнения: эко-режим, дроп, автовыбор стиля текста
 public partial class Main
 {
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct RC { public int L, T, R, B; }
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out RC r);
+    [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetClientRect(IntPtr h, out RC r);
+    bool clockDuringSong; float clockA = 1f;
     string styleSetting = "poster"; readonly Dictionary<string, string> artistStyles = new(); string? autoPick; string autoSong = "";
     double songStartMs; int onsetCnt; long lastOnsetSeen2; double levelSum; int levelN;
     float level, lvFast, lvSlow, dropV; double dropCool, cpuSys, ecoLimit = 70; int fpsNow = -1;
@@ -19,6 +23,7 @@ public partial class Main
     void ExtraPacket(Godot.Collections.Dictionary v)
     {
         if (v.ContainsKey("level")) level = (float)v["level"].AsDouble();
+        if (v.ContainsKey("imm")) tbTarget = v["imm"].AsBool() ? 0f : 0.043f;
         if (v.ContainsKey("cpu")) cpuSys = v["cpu"].AsDouble();
     }
     // кадры: игра — 2, система занята (>порога) — 15, иначе 30
@@ -27,8 +32,11 @@ public partial class Main
         int want = gamePaused ? 2 : (cpuSys > ecoLimit ? 15 : (cpuSys < ecoLimit - 10 ? 30 : (fpsNow == 15 ? 15 : 30)));
         if (want != fpsNow) { fpsNow = want; Engine.MaxFps = want; if (!gamePaused) GD.Print("кадры: " + want); }
     }
+    float tbTarget = 0.043f, tbNow = 0.043f; double sizeLogAt;
     void ExtraProcess(float dt)
     {
+        if (Time.GetTicksMsec() > sizeLogAt && sizeLogAt >= 0) { sizeLogAt = -1; { var prog = FindWindow("Progman", null); GetWindowRect(prog, out var pr); GetWindowRect(hwnd, out var gr); GetClientRect(prog, out var pc); var dv = FindWindowEx(prog, IntPtr.Zero, "SHELLDLL_DefView", null); GetWindowRect(dv, out var dr); GD.Print($"Progman [{pr.L},{pr.T},{pr.R},{pr.B}] клиент [{pc.R},{pc.B}] DefView [{dr.L},{dr.T},{dr.R},{dr.B}] наше [{gr.L},{gr.T},{gr.R},{gr.B}]"); } GD.Print($"окно: {DisplayServer.WindowGetSize()}, вьюпорт: {GetViewport().GetVisibleRect().Size}, экран: {DisplayServer.ScreenGetSize()}"); }
+        tbNow += (tbTarget - tbNow) * Mathf.Min(1f, dt * 4f); mat.SetShaderParameter("taskbar", tbNow);
         double nowMs = Time.GetTicksMsec();
         // дроп: резкий скачок громкости после спокойного участка
         lvFast += (level - lvFast) * Mathf.Min(1f, dt * 8f); lvSlow += (level - lvSlow) * Mathf.Min(1f, dt * 0.25f);
@@ -55,4 +63,8 @@ public partial class Main
     }
     double AutoHi = 2.6, AutoMid = 1.7, AutoLo = 0.9;
 }
+
+
+
+
 
