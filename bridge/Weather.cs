@@ -8,11 +8,7 @@ static class Weather
     static readonly string F = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pepel", "погода.json");
     static void ReadCity()
     {
-        try
-        {
-            var n = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(F)!, "настройки.json")));
-            City = n?["город"]?.GetValue<string>() ?? City; Lat = n?["широта"]?.GetValue<double>() ?? Lat; Lon = n?["долгота"]?.GetValue<double>() ?? Lon;
-        } catch { }
+        try { var n = Cfg.Load(); City = n["city"]?.GetValue<string>() ?? City; Lat = n["latitude"]?.GetValue<double>() ?? Lat; Lon = n["longitude"]?.GetValue<double>() ?? Lon; } catch { }
     }
     public static void Start()
     {
@@ -39,5 +35,6 @@ static class Weather
         Temp = c.GetProperty("temperature_2m").GetDouble(); Code = c.GetProperty("weather_code").GetInt32(); Wind = c.GetProperty("wind_speed_10m").GetDouble();
     }
 }
+
 
 

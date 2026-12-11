@@ -181,7 +181,7 @@ class Program
             }
             File.WriteAllLines(args[1] + ".результат.txt", res); return;
         }
-        Directory.CreateDirectory(Dir);
+        Directory.CreateDirectory(Dir); Cfg.Migrate();
         Log("мост запущен");
         // сторож: --run "<godot.exe>" "<папка проекта>" — запускает Godot и перезапускает при падении (не чаще 4 раз за 2 минуты)
         // без аргументов: рядом лежит Paperwall-Wallpaper.exe (релизная сборка) — запускаем его под сторожем
@@ -244,6 +244,7 @@ class Program
         }
     }
 }
+
 
 
 

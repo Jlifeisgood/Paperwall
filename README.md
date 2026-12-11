@@ -8,7 +8,7 @@ It works with any player that reports its track to Windows (Spotify, Yandex Musi
 
 Built as a light replacement for Lively: about 2 % CPU and ~120 MB of RAM while music plays, and the wallpaper fully pauses when a game (or any maximized window) covers the desktop.
 
-> **Note:** the app's own interface (tray menu, settings keys) is currently in Russian. A Russian README is available: [README.ru.md](README.ru.md).
+> The interface (tray menu, clock, weather words) is localized: English, Russian, Uzbek, Turkish, Spanish, German, French. It follows the system language, or pick one in the tray menu → Language. A Russian README is available: [README.ru.md](README.ru.md).
 
 ## Features
 - Liquid cover shader, neon edges on the bass, smoke transition between tracks, flash on drops.
@@ -47,21 +47,21 @@ Grab `Paperwall-*-win64.zip` from [Releases](https://github.com/Jlifeisgood/Pape
 Build a release zip: `.\release.ps1 -Godot <Godot ..._console.exe> -Templates <folder with export templates>`. Pushing a `v*` tag builds and publishes a release automatically via GitHub Actions.
 
 ## Settings
-`%LOCALAPPDATA%\Pepel\настройки.json` (example: `настройки.пример.json`), reloaded on the fly. Log: `%LOCALAPPDATA%\Pepel\журнал.txt`. The keys are in Russian:
+`%LOCALAPPDATA%\Pepel\settings.json` (example: `settings.example.json`), reloaded on the fly. Log: `%LOCALAPPDATA%\Pepel\журнал.txt`. Old Russian keys from earlier versions are migrated automatically.
 
 | Key | Meaning |
 |---|---|
-| `стиль` | lyric style: `auto`, `spotify`, `poster`, `duo`, `stack`, `book`, `chat` |
-| `город`, `широта`, `долгота` | city name, latitude, longitude for the weather (weather is hidden without them) |
-| `сдвиг_текста_сек` | initial lyrics offset in seconds (it then adapts per song) |
-| `размер_строки`, `положение_строки` | size and vertical position of the readable lyric line |
-| `часы`, `часы_во_время_песен` | show the clock; keep it visible while a song plays |
-| `осадки` | snow / rain / fog from the real weather |
-| `ползунок` | seek bar on the wallpaper |
-| `скрывать_интерфейс` | hide icons and taskbar during a song |
-| `эко_порог_cpu` | system CPU % above which the wallpaper drops to 15 FPS |
-| `стили_исполнителей` | per-artist style overrides |
-
+| `style` | lyric style: `auto`, `spotify`, `poster`, `duo`, `stack`, `book`, `chat` |
+| `language` | interface language: `auto` (system), `en`, `ru`, `uz`, `tr`, `es`, `de`, `fr` |
+| `city`, `latitude`, `longitude` | city name, latitude, longitude for the weather (weather is hidden without them) |
+| `lyrics_offset_sec` | initial lyrics offset in seconds (it then adapts per song) |
+| `line_size`, `line_position` | size and vertical position of the readable lyric line |
+| `clock`, `clock_during_song` | show the clock; keep it visible while a song plays |
+| `weather_effects` | snow / rain / fog from the real weather |
+| `seek_bar` | seek bar on the wallpaper |
+| `hide_ui_during_song` | hide icons and taskbar during a song |
+| `eco_cpu_threshold` | system CPU % above which the wallpaper drops to 15 FPS |
+| `artist_styles` | per-artist style overrides |
 ## How it works
 Two programs talk over UDP on `127.0.0.1:47800`:
 - `bridge/` (C#, .NET 8) reads the track from the Windows media controls (SMTC), listens to the audio (WASAPI loopback + FFT), looks up lyrics, detects windows covering the desktop, catches clicks on the wallpaper buttons (a read-only low-level mouse hook; clicks are not intercepted), draws the tray icon, and launches and supervises the renderer.

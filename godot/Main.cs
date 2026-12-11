@@ -48,22 +48,22 @@ public partial class Main : Control
         }
     }
     static readonly string Dp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "sync.txt");
-    double textLead = 1.0, settingsAt; static readonly string Sp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "настройки.json");
+    double textLead = 1.0, settingsAt; static readonly string Sp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "settings.json");
     void LoadSettings()
     {
         try
         {
-            if (!System.IO.File.Exists(Sp)) System.IO.File.WriteAllText(Sp, "{\n  \"сдвиг_текста_сек\": 1.0,\n  \"размер_строки\": 0.042,\n  \"положение_строки\": 0.70\n}\n");
+            if (!System.IO.File.Exists(Sp)) System.IO.File.WriteAllText(Sp, "{\n  \"lyrics_offset_sec\": 1.0,\n  \"line_size\": 0.042,\n  \"line_position\": 0.70\n}\n");
             var d = Json.ParseString(System.IO.File.ReadAllText(Sp)).AsGodotDictionary();
-            if (d.ContainsKey("сдвиг_текста_сек")) textLead = d["сдвиг_текста_сек"].AsDouble();
+            if (d.ContainsKey("lyrics_offset_sec")) textLead = d["lyrics_offset_sec"].AsDouble();
             ExtraSettings(d);
-            testWx = d.ContainsKey("погода_тест") ? (int)d["погода_тест"].AsDouble() : -1;
-            if (d.ContainsKey("осадки")) precip.Enabled = d["осадки"].AsBool();
-            if (d.ContainsKey("ползунок")) progress.Show = d["ползунок"].AsBool();
-            clockDuringSong = d.ContainsKey("часы_во_время_песен") && d["часы_во_время_песен"].AsBool();
-            if (d.ContainsKey("часы")) clock.Show = d["часы"].AsBool();
-            if (d.ContainsKey("размер_строки")) PosterLayer.SubSize = (float)d["размер_строки"].AsDouble();
-            if (d.ContainsKey("положение_строки")) PosterLayer.SubY = (float)d["положение_строки"].AsDouble();
+            testWx = d.ContainsKey("weather_test") ? (int)d["weather_test"].AsDouble() : -1;
+            if (d.ContainsKey("weather_effects")) precip.Enabled = d["weather_effects"].AsBool();
+            if (d.ContainsKey("seek_bar")) progress.Show = d["seek_bar"].AsBool();
+            clockDuringSong = d.ContainsKey("clock_during_song") && d["clock_during_song"].AsBool();
+            if (d.ContainsKey("clock")) clock.Show = d["clock"].AsBool();
+            if (d.ContainsKey("line_size")) PosterLayer.SubSize = (float)d["line_size"].AsDouble();
+            if (d.ContainsKey("line_position")) PosterLayer.SubY = (float)d["line_position"].AsDouble();
         } catch { }
     }
     void ApplyStyle() { if (clock != null) clock.Dark = style == "book"; foreach (var kv in styles) { bool on = kv.Key == style; kv.Value.Visible = on; kv.Value.SetProcess(on); } GD.Print("стиль: " + style); }
@@ -212,6 +212,7 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
+
 
 
 

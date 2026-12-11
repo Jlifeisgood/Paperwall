@@ -1,0 +1,16 @@
+{
+  "style": "auto",
+  "language": "auto",
+  "city": "Tashkent",
+  "latitude": 41.31,
+  "longitude": 69.24,
+  "lyrics_offset_sec": 1.0,
+  "line_size": 0.042,
+  "line_position": 0.70,
+  "clock": true,
+  "clock_during_song": false,
+  "weather_effects": true,
+  "seek_bar": true,
+  "hide_ui_during_song": true,
+  "eco_cpu_threshold": 70
+}

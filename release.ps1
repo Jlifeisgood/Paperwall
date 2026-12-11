@@ -43,7 +43,7 @@ dotnet publish "$root\bridge\PepelBridge.csproj" -c Release -r win-x64 --self-co
 Move-Item "$root\dist\bridge-tmp\PepelBridge.exe" "$dist\Paperwall.exe" -Force
 Remove-Item "$root\dist\bridge-tmp" -Recurse -Force
 Copy-Item "$root\LICENSE","$root\README.md" $dist
-Copy-Item "$root\настройки.пример.json" $dist -ErrorAction SilentlyContinue
+Copy-Item "$root\settings.example.json" $dist -ErrorAction SilentlyContinue
 $zip = Join-Path $root "dist\Paperwall-$Version-win64.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path $dist -DestinationPath $zip

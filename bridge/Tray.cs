@@ -1,60 +1,38 @@
 ﻿using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-// Значок в трее: вкл/выкл обои, стиль текста, автозапуск, выход
+// Tray icon: wallpaper on/off, lyric style, language, autostart, exit. The menu is rebuilt when the language changes.
 static class Tray
 {
-    static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pepel");
-    static string SettingsPath => Path.Combine(Dir, "настройки.json");
-    public static readonly (string id, string name)[] Styles = { ("auto", "Авто (по темпу песни)"), ("spotify", "Как в Spotify (прокрутка строк)"), ("poster", "Постер (слово + эмодзи)"), ("duo", "Дуотон (слово на цветном фоне)"), ("stack", "Стопка слов"), ("book", "Книга (маркер по словам)"), ("chat", "Чат (пузыри)") };
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "Пепел-обои";
+    public static readonly string[] StyleIds = { "auto", "spotify", "poster", "duo", "stack", "book", "chat" };
+    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "Pepel-wallpaper", RunNameOld = "Пепел-обои";
 
-    static string GetStyle()
-    {
-        try { return JsonNode.Parse(File.ReadAllText(SettingsPath))?["стиль"]?.GetValue<string>() ?? "poster"; } catch { return "poster"; }
-    }
-    static void SetStyle(string s)
-    {
-        try
-        {
-            var n = File.Exists(SettingsPath) ? JsonNode.Parse(File.ReadAllText(SettingsPath))!.AsObject() : new JsonObject();
-            n["стиль"] = s; File.WriteAllText(SettingsPath, n.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-            Program.Log("стиль текста: " + s);
-        }
-        catch (Exception e) { Program.Log("стиль: ошибка " + e.Message); }
-    }
-    static void SetBool(string key, bool v)
-    {
-        try { var n = File.Exists(SettingsPath) ? JsonNode.Parse(File.ReadAllText(SettingsPath))!.AsObject() : new JsonObject(); n[key] = v; File.WriteAllText(SettingsPath, n.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })); }
-        catch (Exception e) { Program.Log("настройка: ошибка " + e.Message); }
-    }
+    static string GetStyle() => Cfg.Load()["style"]?.GetValue<string>() ?? "auto";
+    static void SetStyle(string s) { Cfg.Set("style", s); Program.Log("lyric style: " + s); }
     static void SetArtistStyle(string? id)
     {
         var a = Program.CurrentArtist; if (a == "") return;
         try
         {
-            var n = File.Exists(SettingsPath) ? JsonNode.Parse(File.ReadAllText(SettingsPath))!.AsObject() : new JsonObject();
-            var m = n["стили_исполнителей"]?.AsObject() ?? new JsonObject(); if (id == null) m.Remove(a); else m[a] = id; n["стили_исполнителей"] = m;
-            File.WriteAllText(SettingsPath, n.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
-            Program.Log($"стиль для исполнителя «{a}»: {id ?? "авто"}");
+            var n = Cfg.Load(); var m = n["artist_styles"]?.AsObject() ?? new JsonObject(); if (id == null) m.Remove(a); else m[a] = id; n["artist_styles"] = m; Cfg.Save(n);
+            Program.Log($"style for artist \"{a}\": {id ?? "auto"}");
         }
-        catch (Exception e) { Program.Log("стиль исполнителя: ошибка " + e.Message); }
+        catch (Exception e) { Program.Log("artist style: error " + e.Message); }
     }
-    static bool AutoStartOn() { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue(RunName) != null; }
+    static bool AutoStartOn() { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue(RunName) != null || k?.GetValue(RunNameOld) != null; }
     static void SetAutoStart(bool on)
     {
         using var k = Registry.CurrentUser.OpenSubKey(RunKey, true)!;
+        k.DeleteValue(RunNameOld, false);
         if (on && Program.RunArgs.Length == 3)
         {
-            var exe = Environment.ProcessPath!;
-            k.SetValue(RunName, $"\"{exe}\" --run \"{Program.RunArgs[1]}\" \"{Program.RunArgs[2]}\"");
-            Program.Log("автозапуск включён");
+            k.SetValue(RunName, $"\"{Environment.ProcessPath}\" --run \"{Program.RunArgs[1]}\" \"{Program.RunArgs[2]}\"");
+            Program.Log("autostart on");
         }
-        else { k.DeleteValue(RunName, false); Program.Log("автозапуск выключен"); }
+        else { k.DeleteValue(RunName, false); Program.Log("autostart off"); }
     }
     static Icon MakeIcon()
     {
@@ -64,49 +42,56 @@ static class Tray
         return Icon.FromHandle(bm.GetHicon());
     }
 
+    static NotifyIcon ni = null!; static bool wallOn = true;
+    static ContextMenuStrip Build()
+    {
+        var menu = new ContextMenuStrip();
+        var on = new ToolStripMenuItem(Loc.Tr("wall_on")) { Checked = wallOn, CheckOnClick = true };
+        on.CheckedChanged += (_, _) => { wallOn = on.Checked; Program.SetWall(on.Checked); };
+        menu.Items.Add(on);
+        var st = new ToolStripMenuItem(Loc.Tr("style"));
+        var cur = GetStyle();
+        foreach (var id in StyleIds)
+        {
+            var it = new ToolStripMenuItem(Loc.Tr("s_" + id)) { Checked = cur == id, Tag = id };
+            it.Click += (_, _) => { SetStyle(id); foreach (ToolStripMenuItem o in st.DropDownItems) o.Checked = (string)o.Tag! == id; };
+            st.DropDownItems.Add(it);
+        }
+        menu.Items.Add(st);
+        var art = new ToolStripMenuItem(Loc.Tr("artist_style"));
+        art.DropDownOpening += (_, _) => art.Text = string.Format(Loc.Tr("artist_style_for"), Program.CurrentArtist == "" ? "—" : Program.CurrentArtist);
+        foreach (var id in StyleIds) { if (id == "auto") continue; var ai = new ToolStripMenuItem(Loc.Tr("s_" + id)); ai.Click += (_, _) => SetArtistStyle(id); art.DropDownItems.Add(ai); }
+        var reset = new ToolStripMenuItem(Loc.Tr("artist_reset")); reset.Click += (_, _) => SetArtistStyle(null); art.DropDownItems.Add(reset);
+        menu.Items.Add(art);
+        bool imm = Cfg.Load()["hide_ui_during_song"]?.GetValue<bool>() ?? true; Immersive.Enabled = imm;
+        var immI = new ToolStripMenuItem(Loc.Tr("hide_ui")) { Checked = imm, CheckOnClick = true };
+        immI.CheckedChanged += (_, _) => { Immersive.Enabled = immI.Checked; Cfg.Set("hide_ui_during_song", immI.Checked); };
+        menu.Items.Add(immI);
+        var lang = new ToolStripMenuItem(Loc.Tr("language"));
+        string saved = Cfg.Load()["language"]?.GetValue<string>() ?? "auto";
+        var la = new ToolStripMenuItem(Loc.Tr("language_auto")) { Checked = saved == "auto" }; la.Click += (_, _) => SetLanguage("auto"); lang.DropDownItems.Add(la);
+        foreach (var (code, native) in Loc.Languages) { var li = new ToolStripMenuItem(native) { Checked = saved == code }; li.Click += (_, _) => SetLanguage(code); lang.DropDownItems.Add(li); }
+        menu.Items.Add(lang);
+        var auto = new ToolStripMenuItem(Loc.Tr("autostart")) { Checked = AutoStartOn(), CheckOnClick = true, Enabled = Program.RunArgs.Length == 3 };
+        auto.CheckedChanged += (_, _) => SetAutoStart(auto.Checked);
+        menu.Items.Add(auto);
+        menu.Items.Add(Loc.Tr("open_log"), null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", Cfg.Dir));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(Loc.Tr("exit"), null, (_, _) => { Program.SetWall(false); ni.Visible = false; Program.Log("exit from tray"); Environment.Exit(0); });
+        return menu;
+    }
+    static void SetLanguage(string code) { Cfg.Set("language", code); ni.Text = Loc.Tr("tip"); ni.ContextMenuStrip = Build(); Program.Log("language: " + code); }
+
     public static void Start()
     {
         var t = new Thread(() =>
         {
             Application.EnableVisualStyles();
-            var ni = new NotifyIcon { Icon = MakeIcon(), Text = "Paperwall — живые обои", Visible = true };
-            var menu = new ContextMenuStrip();
-            var on = new ToolStripMenuItem("Обои включены") { Checked = true, CheckOnClick = true };
-            on.CheckedChanged += (_, _) => Program.SetWall(on.Checked);
-            menu.Items.Add(on);
-            var st = new ToolStripMenuItem("Стиль текста");
-            foreach (var (id, name) in Styles)
-            {
-                var it = new ToolStripMenuItem(name) { Checked = GetStyle() == id, Tag = id };
-                it.Click += (_, _) => { SetStyle(id); foreach (ToolStripMenuItem o in st.DropDownItems) o.Checked = (string)o.Tag! == id; };
-                st.DropDownItems.Add(it);
-            }
-            menu.Items.Add(st);
-            var art = new ToolStripMenuItem("Стиль для этого исполнителя");
-            art.DropDownOpening += (_, _) => art.Text = "Стиль для исполнителя: " + (Program.CurrentArtist == "" ? "—" : Program.CurrentArtist);
-            foreach (var (id, name) in Styles) { if (id == "auto") continue; var ai = new ToolStripMenuItem(name); ai.Click += (_, _) => SetArtistStyle(id); art.DropDownItems.Add(ai); }
-            var reset = new ToolStripMenuItem("Сбросить (выбирать автоматически)"); reset.Click += (_, _) => SetArtistStyle(null); art.DropDownItems.Add(reset);
-            menu.Items.Add(art);
-            bool imm = true; try { imm = JsonNode.Parse(File.ReadAllText(SettingsPath))?["скрывать_интерфейс"]?.GetValue<bool>() ?? true; } catch { }
-            Immersive.Enabled = imm;
-            var immI = new ToolStripMenuItem("Прятать значки и панель во время песни") { Checked = imm, CheckOnClick = true };
-            immI.CheckedChanged += (_, _) => { Immersive.Enabled = immI.Checked; SetBool("скрывать_интерфейс", immI.Checked); };
-            menu.Items.Add(immI);
-            var auto = new ToolStripMenuItem("Запускать при входе в Windows") { Checked = AutoStartOn(), CheckOnClick = true, Enabled = Program.RunArgs.Length == 3 };
-            auto.CheckedChanged += (_, _) => SetAutoStart(auto.Checked);
-            menu.Items.Add(auto);
-            menu.Items.Add("Открыть папку с журналом", null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", Dir));
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Выход", null, (_, _) => { Program.SetWall(false); ni.Visible = false; Program.Log("выход из трея"); Environment.Exit(0); });
-            ni.ContextMenuStrip = menu;
-            ni.DoubleClick += (_, _) => on.Checked = !on.Checked;
+            ni = new NotifyIcon { Icon = MakeIcon(), Text = Loc.Tr("tip"), Visible = true };
+            ni.ContextMenuStrip = Build();
+            ni.DoubleClick += (_, _) => { wallOn = !wallOn; Program.SetWall(wallOn); ni.ContextMenuStrip = Build(); };
             Application.Run();
         }) { IsBackground = true, Name = "tray" };
         t.SetApartmentState(ApartmentState.STA); t.Start();
     }
 }
-
-
-
-
-

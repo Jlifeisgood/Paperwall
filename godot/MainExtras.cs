@@ -15,10 +15,11 @@ public partial class Main
 
     void ExtraSettings(Godot.Collections.Dictionary d)
     {
-        if (d.ContainsKey("стиль")) styleSetting = d["стиль"].AsString();
-        if (d.ContainsKey("эко_порог_cpu")) ecoLimit = d["эко_порог_cpu"].AsDouble();
+        if (d.ContainsKey("style")) styleSetting = d["style"].AsString();
+        clock.Lang = Loc.Resolve(d.ContainsKey("language") ? d["language"].AsString() : "auto");
+        if (d.ContainsKey("eco_cpu_threshold")) ecoLimit = d["eco_cpu_threshold"].AsDouble();
         artistStyles.Clear();
-        if (d.ContainsKey("стили_исполнителей")) { var m = d["стили_исполнителей"].AsGodotDictionary(); foreach (var k in m.Keys) artistStyles[k.AsString()] = m[k].AsString(); }
+        if (d.ContainsKey("artist_styles")) { var m = d["artist_styles"].AsGodotDictionary(); foreach (var k in m.Keys) artistStyles[k.AsString()] = m[k].AsString(); }
     }
     void ExtraPacket(Godot.Collections.Dictionary v)
     {
@@ -63,6 +64,8 @@ public partial class Main
     }
     double AutoHi = 2.6, AutoMid = 1.7, AutoLo = 0.9;
 }
+
+
 
 
 
