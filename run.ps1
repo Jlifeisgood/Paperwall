@@ -9,4 +9,5 @@ dotnet build "$root\godot\Pepel.csproj" | Out-Null
 dotnet build "$root\bridge\PepelBridge.csproj" -c Release | Out-Null
 $bridge = Get-ChildItem "$root\bridge\bin\Release" -Recurse -Filter PepelBridge.exe | Select-Object -First 1
 Start-Process $bridge.FullName -ArgumentList '--run', "`"$Godot`"", "`"$root\godot`""
-'Запущено. Значок «Пепла» — в трее.'
+'Запущено. Значок Paperwall — в трее.'
+

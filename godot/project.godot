@@ -1,7 +1,7 @@
 ﻿config_version=5
 
 [application]
-config/name="Пепел"
+config/name="Paperwall"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.7", "C#")
 run/max_fps=30
@@ -36,6 +36,7 @@ textures/vram_compression/import_etc2_astc=false
 anti_aliasing/quality/msaa_2d=0
 scaling_3d/mode=0
 renderer/rendering_method="mobile"
+
 
 
 

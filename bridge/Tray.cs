@@ -64,7 +64,7 @@ static class Tray
         var t = new Thread(() =>
         {
             Application.EnableVisualStyles();
-            var ni = new NotifyIcon { Icon = MakeIcon(), Text = "Пепел — живые обои", Visible = true };
+            var ni = new NotifyIcon { Icon = MakeIcon(), Text = "Paperwall — живые обои", Visible = true };
             var menu = new ContextMenuStrip();
             var on = new ToolStripMenuItem("Обои включены") { Checked = true, CheckOnClick = true };
             on.CheckedChanged += (_, _) => Program.SetWall(on.Checked);
@@ -95,6 +95,7 @@ static class Tray
         t.SetApartmentState(ApartmentState.STA); t.Start();
     }
 }
+
 
 
 
