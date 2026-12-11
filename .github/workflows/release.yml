@@ -1,0 +1,39 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Godot 4.7.2 Mono и шаблоны экспорта (официальные, godotengine)
+        shell: pwsh
+        run: |
+          $v = '4.7.2-stable'
+          $base = "https://github.com/godotengine/godot-builds/releases/download/$v"
+          Invoke-WebRequest "$base/Godot_v${v}_mono_win64.zip" -OutFile godot.zip
+          Expand-Archive godot.zip godot-bin
+          Invoke-WebRequest "$base/Godot_v${v}_mono_export_templates.tpz" -OutFile templates.zip
+          Expand-Archive templates.zip tpl
+          Get-ChildItem godot-bin -Recurse -Filter '*console.exe' | Select-Object -First 1 | ForEach-Object { "GODOT=$($_.FullName)" } | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Импорт проекта Godot
+        shell: pwsh
+        run: |
+          & $env:GODOT --headless --path godot --import
+          $global:LASTEXITCODE = 0
+      - name: Сборка релиза
+        shell: pwsh
+        run: ./release.ps1 -Godot $env:GODOT -Templates "$PWD\tpl\templates" -Version "${{ github.ref_name }}"
+      - name: Публикация релиза
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          body_path: release-notes.md
+          name: Paperwall ${{ github.ref_name }}
