@@ -3,7 +3,7 @@
 )
 # Builds the bridge and starts the wallpaper: .\run.ps1 -Godot "C:\tools\Godot_v4.7.2-stable_mono_win64.exe"
 $ErrorActionPreference = 'Stop'
-if (-not $Godot -or -not (Test-Path $Godot)) { throw 'Specify the path to Godot Mono: .\run.ps1 -Godot <путь> (or set GODOT_MONO)' }
+if (-not $Godot -or -not (Test-Path $Godot)) { throw 'Specify the path to Godot Mono: .\run.ps1 -Godot <path> (or set GODOT_MONO)' }
 $root = $PSScriptRoot
 dotnet build "$root\godot\Pepel.csproj" | Out-Null
 dotnet build "$root\bridge\PepelBridge.csproj" -c Release | Out-Null
