@@ -1,0 +1,58 @@
+﻿using Godot;
+using System;
+using System.Collections.Generic;
+
+// Дополнения: эко-режим, дроп, автовыбор стиля текста
+public partial class Main
+{
+    string styleSetting = "poster"; readonly Dictionary<string, string> artistStyles = new(); string? autoPick; string autoSong = "";
+    double songStartMs; int onsetCnt; long lastOnsetSeen2; double levelSum; int levelN;
+    float level, lvFast, lvSlow, dropV; double dropCool, cpuSys, ecoLimit = 70; int fpsNow = -1;
+
+    void ExtraSettings(Godot.Collections.Dictionary d)
+    {
+        if (d.ContainsKey("стиль")) styleSetting = d["стиль"].AsString();
+        if (d.ContainsKey("эко_порог_cpu")) ecoLimit = d["эко_порог_cpu"].AsDouble();
+        artistStyles.Clear();
+        if (d.ContainsKey("стили_исполнителей")) { var m = d["стили_исполнителей"].AsGodotDictionary(); foreach (var k in m.Keys) artistStyles[k.AsString()] = m[k].AsString(); }
+    }
+    void ExtraPacket(Godot.Collections.Dictionary v)
+    {
+        if (v.ContainsKey("level")) level = (float)v["level"].AsDouble();
+        if (v.ContainsKey("cpu")) cpuSys = v["cpu"].AsDouble();
+    }
+    // кадры: игра — 2, система занята (>порога) — 15, иначе 30
+    void ExtraFps()
+    {
+        int want = gamePaused ? 2 : (cpuSys > ecoLimit ? 15 : (cpuSys < ecoLimit - 10 ? 30 : (fpsNow == 15 ? 15 : 30)));
+        if (want != fpsNow) { fpsNow = want; Engine.MaxFps = want; if (!gamePaused) GD.Print("кадры: " + want); }
+    }
+    void ExtraProcess(float dt)
+    {
+        double nowMs = Time.GetTicksMsec();
+        // дроп: резкий скачок громкости после спокойного участка
+        lvFast += (level - lvFast) * Mathf.Min(1f, dt * 8f); lvSlow += (level - lvSlow) * Mathf.Min(1f, dt * 0.25f);
+        if (playing && nowMs > dropCool && lvFast > lvSlow * 1.8f && lvFast > 0.15f && lvSlow > 0.03f) { dropV = 1f; dropCool = nowMs + 10000; GD.Print("дроп"); }
+        dropV = Mathf.Max(0f, dropV - dt / 1.4f); mat.SetShaderParameter("drop", dropV);
+        // автостиль: за первые 20 секунд считаем плотность всплесков голоса и громкость
+        long on = poster.OnsetMs;
+        if (songKey != autoSong) { autoSong = songKey; songStartMs = nowMs; onsetCnt = 0; levelSum = 0; levelN = 0; autoPick = null; lastOnsetSeen2 = on; }
+        if (playing)
+        {
+            if (on != lastOnsetSeen2) { lastOnsetSeen2 = on; onsetCnt++; }
+            levelSum += level; levelN++;
+            double el = (nowMs - songStartMs) / 1000.0;
+            if (autoPick == null && el >= 20 && levelN > 0)
+            {
+                double dens = onsetCnt / el, lv = levelSum / levelN;
+                autoPick = dens > AutoHi && lv > 0.2 ? "poster" : dens > AutoMid ? "duo" : dens > AutoLo ? "stack" : "book";
+                GD.Print($"автостиль: плотность {dens:F2}/с, громкость {lv:F2} -> {autoPick}");
+            }
+        }
+        string eff = styleSetting == "auto" ? (artistStyles.TryGetValue(curArtist, out var o) ? o : (autoPick ?? "spotify")) : styleSetting;
+        if (!styles.ContainsKey(eff)) eff = "spotify";
+        if (eff != style) { style = eff; ApplyStyle(); }
+    }
+    double AutoHi = 2.6, AutoMid = 1.7, AutoLo = 0.9;
+}
+
