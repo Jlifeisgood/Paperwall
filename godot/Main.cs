@@ -88,6 +88,8 @@ public partial class Main : Control
     {
         var args = OS.GetCmdlineUserArgs();
         bool layered = Array.IndexOf(args, "--layered") >= 0;
+        demo = Array.IndexOf(args, "--demo") >= 0;
+        if (!demo) {
         var scr = DisplayServer.ScreenGetSize();
         DisplayServer.WindowSetSize(scr);
         DisplayServer.WindowSetPosition(Vector2I.Zero);
@@ -105,6 +107,7 @@ public partial class Main : Control
         if (layered) SetLayeredWindowAttributes(hwnd, 0, 255, 2);
         SetWindowPos(hwnd, dv, 0, 0, scr.X, scr.Y, 0x0010 | 0x0040 | 0x0020);
         GD.Print($"embedded hwnd={hwnd:X} parent={prog:X} layered={layered}");
+        } else { DisplayServer.WindowSetSize(new Vector2I(1920, 1080)); DisplayServer.WindowSetPosition(new Vector2I(20, 20)); }
 
         var bg = new ColorRect { Color = Colors.Black }; bg.SetAnchorsPreset(LayoutPreset.FullRect);
         mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/liquid.gdshader") };
@@ -119,7 +122,7 @@ public partial class Main : Control
         buttons = new ButtonsLayer(); buttons.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(buttons);
         info = new Label { Position = new Vector2(40, 40), Text = "" }; info.AddThemeFontSizeOverride("font_size", 22);
         info.Visible = Array.IndexOf(args, "--debug") >= 0; AddChild(info);
-        udp.Bind(47800, "127.0.0.1");
+        if (!demo) udp.Bind(47800, "127.0.0.1"); else DemoSetup(args);
         Engine.MaxFps = 30;
         if (Array.IndexOf(args, "--test") >= 0) GetTree().CreateTimer(40).Timeout += () => GetTree().Quit();
     }
@@ -179,6 +182,7 @@ public partial class Main : Control
 
     public override void _Process(double delta)
     {
+        if (demo) DemoTick();
         Receive(); ExtraFps();
         if (gamePaused) return;
         float dt = (float)delta; tm += dt;
@@ -186,7 +190,7 @@ public partial class Main : Control
         if (noMusic) { IdlePalette(); mat.SetShaderParameter("has_cover", false); idleApplied = true; }
         else if (idleApplied) { mat.SetShaderParameter("has_cover", curTex != null); idleApplied = false; }
         double nowU = Time.GetUnixTimeFromSystem() * 1000, cp = playing ? posS + Math.Max(0, nowU - posAtMs) / 1000.0 : posS; if (endS > 0) cp = Math.Min(cp, endS);
-        if (Time.GetTicksMsec() > settingsAt) { settingsAt = Time.GetTicksMsec() + 2000; LoadSettings(); }
+        if (!demo && Time.GetTicksMsec() > settingsAt) { settingsAt = Time.GetTicksMsec() + 2000; LoadSettings(); }
         double rawCp = cp; progress.Cur = cp; progress.End = endS;
         cp += autoLead ?? textLead;   // позиция от плеера отстаёт от звука
         engine.Update(cp); Diag(rawCp, nowU);
@@ -208,6 +212,8 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
+
+
 
 
 

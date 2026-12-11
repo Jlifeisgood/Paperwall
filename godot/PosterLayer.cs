@@ -111,7 +111,7 @@ public partial class PosterLayer : StyleBase
                 ry += fs * 1.25f;
             }
         }
-        int n = idx + 1; while (n < lines.Count && lines[n].Text == "") n++;
+        int n = Math.Max(0, idx + 1); while (n < lines.Count && lines[n].Text == "") n++;
         if (n < lines.Count)
         {
             float fs2 = MathF.Round(fs * 0.72f); var t = lines[n].Text; float tw = Measure(t, fs2).X;
@@ -182,6 +182,7 @@ public partial class PosterLayer : StyleBase
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
     }
 }
+
 
 
 

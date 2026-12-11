@@ -184,7 +184,7 @@ public partial class BookLayer : StyleBase
                 {
                     float kk = li < idx || !born.TryGetValue(li + "|" + i, out var t0) ? 1 : Math.Min(1, (float)((now - t0) / 170));
                     float hx = x - sp * 0.35f, hy = y - Fb * 0.8f, hw = (ww + sp * 0.7f) * kk, hh = Fb * 1.02f;
-                    DrawColoredPolygon(new[] { new Vector2(hx + 4, hy + 2), new Vector2(hx + hw, hy), new Vector2(hx + hw - 3, hy + hh), new Vector2(hx, hy + hh - 2) }, new Color(0.87f, 1f, 0.19f, li == idx ? 0.92f : 0.55f));
+                    if (hw > 8) DrawColoredPolygon(new[] { new Vector2(hx + 4, hy + 2), new Vector2(hx + hw, hy), new Vector2(hx + hw - 3, hy + hh), new Vector2(hx, hy + hh - 2) }, new Color(0.87f, 1f, 0.19f, li == idx ? 0.92f : 0.55f));
                 }
                 T(bold, lw[i], Fb, new Vector2(x, y), sung ? new Color(0.08f, 0.09f, 0.12f, 0.95f) : new Color(0.157f, 0.2f, 0.25f, 0.55f)); x += ww + sp;
             }
@@ -301,6 +301,7 @@ public partial class SpotifyLayer : StyleBase
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
     }
 }
+
 
 
 
