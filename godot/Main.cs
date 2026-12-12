@@ -91,7 +91,7 @@ public partial class Main : Control
         demo = Array.IndexOf(args, "--demo") >= 0;
         if (!demo) {
         EmbedUnderIcons(layered);
-        } else { DisplayServer.WindowSetSize(new Vector2I(1920, 1080)); DisplayServer.WindowSetPosition(new Vector2I(20, 20)); }
+        } else { DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed); DisplayServer.WindowSetSize(new Vector2I(1920, 1080)); DisplayServer.WindowSetPosition(new Vector2I(20, 20)); }
 
         var bg = new ColorRect { Color = Colors.Black }; bg.SetAnchorsPreset(LayoutPreset.FullRect);
         mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/liquid.gdshader") };
@@ -197,6 +197,7 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
+
 
 
 

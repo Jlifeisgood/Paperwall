@@ -92,7 +92,7 @@ class Program
 
     static int GetSystemMetrics(int i) => Native.GetSystemMetrics(i);
     static string gameWhy = "";
-    static readonly HashSet<string> Skip = new() { "Godot_v4.7.2-stable_mono_win64", "Godot_v4.7.2-stable_mono_win64_console", "Lively", "Lively.Player.WebView2", "PepelBridge", "explorer", "ShellExperienceHost", "SearchHost", "StartMenuExperienceHost", "TextInputHost" };
+    static readonly HashSet<string> Skip = new() { "Paperwall-Wallpaper", "Paperwall", "Godot_v4.7.2-stable_mono_win64", "Godot_v4.7.2-stable_mono_win64_console", "Lively", "Lively.Player.WebView2", "PepelBridge", "explorer", "ShellExperienceHost", "SearchHost", "StartMenuExperienceHost", "TextInputHost" };
     // самое верхнее настоящее окно: если оно закрывает весь монитор — обои не видны, ставим паузу
     static bool TopWindowCovers()
     {
@@ -106,7 +106,7 @@ class Program
             if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "SHELLDLL_DefView" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland") return true;
             Native.GetWindowRect(h, out var r); if (r.R - r.L < 50 || r.B - r.T < 50) return true;
             Native.GetWindowThreadProcessId(h, out uint pid); string pn = ""; try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
-            if (Skip.Contains(pn)) return true;
+            if (Skip.Contains(pn) || IsOwn(pid)) return true;
             var mi = new Native.MONITORINFO { cb = Marshal.SizeOf<Native.MONITORINFO>() };
             Native.GetMonitorInfo(Native.MonitorFromWindow(h, 2), ref mi);
             res = r.L <= mi.work.L && r.T <= mi.work.T && r.R >= mi.work.R && r.B >= mi.work.B; // закрывает рабочую область: обои не видны
@@ -127,13 +127,15 @@ class Program
             var mi = new Native.MONITORINFO { cb = Marshal.SizeOf<Native.MONITORINFO>() };
             Native.GetMonitorInfo(Native.MonitorFromWindow(h, 2), ref mi);
             bool cover = r.L <= mi.mon.L && r.T <= mi.mon.T && r.R >= mi.mon.R && r.B >= mi.mon.B;
-            if (cover) { Native.GetWindowThreadProcessId(h, out uint pid); string pn = ""; try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { } gameWhy = $"{pn} / {c} [{r.L},{r.T},{r.R},{r.B}]"; if (pn.StartsWith("Godot") || pn.StartsWith("Lively") || pn == "PepelBridge" || pn == "explorer" || pn == "ShellExperienceHost" || pn == "SearchHost" || pn == "StartMenuExperienceHost") return false; return true; }
+            if (cover) { Native.GetWindowThreadProcessId(h, out uint pid); string pn = ""; try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { } gameWhy = $"{pn} / {c} [{r.L},{r.T},{r.R},{r.B}]"; if (pn.StartsWith("Godot") || pn.StartsWith("Paperwall") || IsOwn(pid) || pn.StartsWith("Lively") || pn == "PepelBridge" || pn == "explorer" || pn == "ShellExperienceHost" || pn == "SearchHost" || pn == "StartMenuExperienceHost") return false; return true; }
             if (Native.SHQueryUserNotificationState(out int s) == 0 && (s == 3 || s == 4)) return true; // D3D fullscreen / presentation
         }
         catch { }
         return false;
     }
 
+    // windows of our own processes (bridge and the wallpaper itself) must never count as "something covering the desktop"
+    public static bool IsOwn(uint pid) { try { return pid == (uint)Environment.ProcessId || (GodotProc != null && !GodotProc.HasExited && pid == (uint)GodotProc.Id); } catch { return false; } }
     public static volatile bool WallEnabled = true; public static System.Diagnostics.Process? GodotProc;
     public static void SetWall(bool on)
     {
@@ -152,7 +154,8 @@ class Program
             try
             {
                 var psi = new System.Diagnostics.ProcessStartInfo(godot) { UseShellExecute = false };
-                var gargs = string.IsNullOrEmpty(proj) || proj == "-" ? new[] { "--", "--layered" } : new[] { "--path", proj, "--", "--layered" };
+                // start off-screen so no Godot window flashes before it is embedded under the icons
+                var gargs = string.IsNullOrEmpty(proj) || proj == "-" ? new[] { "--minimized", "--", "--layered" } : new[] { "--path", proj, "--minimized", "--", "--layered" };
                 foreach (var a in gargs) psi.ArgumentList.Add(a);
                 using var pr = System.Diagnostics.Process.Start(psi)!;
                 GodotProc = pr;
@@ -247,6 +250,8 @@ class Program
         }
     }
 }
+
+
 
 
 

@@ -37,8 +37,10 @@ public partial class Main
         ex |= 0x80 | 0x8000000 | (useLayered ? 0x80000 : 0);
         SetWL(hwnd, -20, (IntPtr)ex);
         if (useLayered) SetLayeredWindowAttributes(hwnd, 0, 255, 2);
+        ShowWindow(hwnd, 9);   // the process starts minimized (no flash on screen); restore it now that it is a child window
         GetWindowRect(parent, out var pr);
         SetWindowPos(hwnd, after, mpos.X - pr.L, mpos.Y - pr.T, msize.X, msize.Y, 0x0010 | 0x0040 | 0x0020);
         GD.Print($"embedded hwnd={hwnd:X} parent={parent:X} mode={(modern ? "progman" : "workerw")} monitor={mpos}+{msize}");
     }
 }
+
