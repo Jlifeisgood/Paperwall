@@ -91,7 +91,7 @@ class Program
     }
 
     static int GetSystemMetrics(int i) => Native.GetSystemMetrics(i);
-    static string gameWhy = "";
+    static volatile bool GameNow; static string gameWhy = "";
     static readonly HashSet<string> Skip = new() { "Paperwall-Wallpaper", "Paperwall", "Godot_v4.7.2-stable_mono_win64", "Godot_v4.7.2-stable_mono_win64_console", "Lively", "Lively.Player.WebView2", "PepelBridge", "explorer", "ShellExperienceHost", "SearchHost", "StartMenuExperienceHost", "TextInputHost" };
     // самое верхнее настоящее окно: если оно закрывает весь монитор — обои не видны, ставим паузу
     static bool TopWindowCovers()
@@ -173,7 +173,9 @@ class Program
     static async Task Main(string[] args)
     {
         SetProcessDPIAware();
-        if (args.Contains("--restore-ui")) { Immersive.Restore(); return; }   // safety: bring back icons and taskbar if they stayed hidden
+        if (args.Contains("--restore-ui")) { Immersive.Restore(); return; }
+        if (args.Contains("--session-info")) { var mg2 = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); var s2 = mg2.GetCurrentSession(); if (s2 == null) File.WriteAllText(Path.Combine(Dir, "session.txt"), "none"); else { var pr = await s2.TryGetMediaPropertiesAsync(); File.WriteAllText(Path.Combine(Dir, "session.txt"), $"{s2.GetPlaybackInfo().PlaybackStatus} | {pr.Artist} — {pr.Title}"); } return; }   // diagnostic
+        if (args.Contains("--yandex-test")) { Directory.CreateDirectory(Dir); var mg = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); Buttons.Log = Log; Buttons.Session = () => mg.GetCurrentSession(); await Buttons.StartYandexAndPlay(); return; }   // diagnostic   // safety: bring back icons and taskbar if they stayed hidden
         if (args.Length >= 2 && args[0] == "--check")
         {   // проверка текстов: файл со строками "исполнитель|название|секунд"
             var res = new List<string>();
@@ -197,6 +199,21 @@ class Program
         if (ri >= 0 && args.Length > ri + 2) { RunArgs = args.Skip(ri).Take(3).ToArray(); _ = Task.Run(() => Watch(args[ri + 1], args[ri + 2])); }
         Tray.Start(); Weather.Start(); Immersive.Start(); try { Audio.Start(); Log("звук: захват включён"); } catch (Exception e) { Log("звук: ошибка " + e.Message); }
         var udp = new UdpClient(); var ep = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 47800);
+        // fast watcher: the wallpaper must react to a window covering/uncovering the desktop within ~100 ms, not 500 ms
+        _ = Task.Run(async () =>
+        {
+            bool last = false;
+            while (true)
+            {
+                try
+                {
+                    bool g = GameFullscreen(); GameNow = g;
+                    if (g != last) { last = g; var c = JsonSerializer.SerializeToUtf8Bytes(new { ctl = true, game = g }); await udp.SendAsync(c, c.Length, ep); }
+                }
+                catch { }
+                await Task.Delay(100);
+            }
+        });
         var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
         Buttons.Log = Log; Buttons.Session = () => mgr.GetCurrentSession();
         { var pb = System.Windows.Forms.Screen.PrimaryScreen!.Bounds; Buttons.Start(pb.X, pb.Y, pb.Width, pb.Height); Immersive.Primary = pb; }
@@ -205,7 +222,7 @@ class Program
         {
             try
             {
-                Cpu.Tick(); bool game = GameFullscreen(); if (gameWhy != lastWhy) { lastWhy = gameWhy; Log("верхнее окно: " + gameWhy); }
+                Cpu.Tick(); bool game = GameNow; if (gameWhy != lastWhy) { lastWhy = gameWhy; Log("верхнее окно: " + gameWhy); }
                 if (game != lastGame) { Log(game ? "полноэкранная игра: пауза (" + gameWhy + ")" : "игра закрыта: обои работают"); lastGame = game; }
                 object msg;
                 var s = mgr.GetCurrentSession();
@@ -250,6 +267,9 @@ class Program
         }
     }
 }
+
+
+
 
 
 

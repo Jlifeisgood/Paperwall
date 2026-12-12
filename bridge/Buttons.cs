@@ -36,7 +36,7 @@ static class Buttons
         catch (Exception e) { Log("перемотка: ошибка " + e.Message); }
     }
     public static volatile int LastBtn; public static long LastBtnAt;
-    public static Func<GlobalSystemMediaTransportControlsSession?> Session = () => null;
+    public static Func<GlobalSystemMediaTransportControlsSession?> Session = () => null; public static Action<string> LogHook = _ => { };
     public static Action<string> Log = _ => { };
     static HookProc? proc; static int sw = 1920, sh = 1080, ox, oy;
 
@@ -87,6 +87,60 @@ static class Buttons
         return CallNextHookEx(IntPtr.Zero, code, w, l);
     }
 
+    // --- Yandex Music: start it, press play (SMTC command or the media key), keep its window minimized ---
+    [DllImport("user32")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    static bool yandexBusy;
+    static int MinimizeYandexWindows()
+    {
+        int n = 0; var ids = new HashSet<uint>(System.Diagnostics.Process.GetProcessesByName("Яндекс Музыка").Select(p => (uint)p.Id));
+        EnumWindows((h, _) => { if (IsWindowVisible(h) && !IsIconic(h)) { GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid)) { ShowWindow(h, 7); n++; } } return true; }, IntPtr.Zero);   // SW_SHOWMINNOACTIVE
+        return n;
+    }
+    static void RestoreYandexWindows()
+    {
+        var ids = new HashSet<uint>(System.Diagnostics.Process.GetProcessesByName("Яндекс Музыка").Select(p => (uint)p.Id));
+        EnumWindows((h, _) => { if (IsWindowVisible(h) && IsIconic(h)) { GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid)) ShowWindow(h, 9); } return true; }, IntPtr.Zero);
+    }
+    public static async Task StartYandexAndPlay()
+    {
+        if (yandexBusy) return; yandexBusy = true;
+        try
+        {
+            bool running = System.Diagnostics.Process.GetProcessesByName("Яндекс Музыка").Length > 0;
+            if (!running)
+            {
+                var exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "YandexMusic", "Яндекс Музыка.exe");
+                if (!File.Exists(exe)) { Log("Yandex Music is not installed"); return; }
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true }); Log("button play: launching Yandex Music");
+            }
+            int keys = 0; bool played = false; var t0 = DateTime.UtcNow;
+            while ((DateTime.UtcNow - t0).TotalSeconds < 45)
+            {
+                if (!running && (DateTime.UtcNow - t0).TotalSeconds < 25) MinimizeYandexWindows();   // keep the freshly launched window out of the way
+                var s = Session();
+                if (s != null)
+                {
+                    var st = s.GetPlaybackInfo().PlaybackStatus;
+                    if (st == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) { played = true; break; }
+                    await s.TryPlayAsync(); await Task.Delay(1500); continue;
+                }
+                double el = (DateTime.UtcNow - t0).TotalSeconds;
+                if (keys < 3 && el > 7 + keys * 9) { keys++; keybd_event(0xB3, 0, 0, UIntPtr.Zero); keybd_event(0xB3, 0, 2, UIntPtr.Zero); Log($"button play: media key sent ({keys})"); }
+                await Task.Delay(400);
+            }
+            if (played) { if (!running) { await Task.Delay(800); MinimizeYandexWindows(); } Log("button play: music is playing, Yandex window minimized"); }
+            else { if (!running) RestoreYandexWindows(); Log("button play: playback did not start within 45 s (Yandex has nothing to resume); its window is shown so you can press play"); }
+        }
+        catch (Exception e) { Log("button play: error " + e.Message); }
+        finally { yandexBusy = false; }
+    }
+
     static async Task Press(int b)
     {
         LastBtn = b; LastBtnAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -95,11 +149,7 @@ static class Buttons
             var s = Session();
             if (s == null)
             {
-                if (b == 2)
-                {   // плеер закрыт: ⏯ только запускает Яндекс Музыку (без эмуляции мыши)
-                    var exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "YandexMusic", "Яндекс Музыка.exe");
-                    if (File.Exists(exe)) { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true }); Log("кнопка ⏯: запускаю Яндекс Музыку"); }
-                }
+                if (b == 2) _ = StartYandexAndPlay();   // no player: launch Yandex Music, start playback, minimize it
                 return;
             }
             bool ok = b == 1 ? await s.TrySkipPreviousAsync() : b == 2 ? await s.TryTogglePlayPauseAsync() : await s.TrySkipNextAsync();
@@ -108,5 +158,9 @@ static class Buttons
         catch (Exception e) { Log("кнопка: ошибка " + e.Message); }
     }
 }
+
+
+
+
 
 

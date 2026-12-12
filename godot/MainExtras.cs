@@ -30,10 +30,17 @@ public partial class Main
     // кадры: игра — 2, система занята (>порога) — 15, иначе 30
     void ExtraFps()
     {
-        int want = gamePaused ? 2 : (cpuSys > ecoLimit ? 15 : (cpuSys < ecoLimit - 10 ? 30 : (fpsNow == 15 ? 15 : 30)));
+        int want = gamePaused ? 4 : (cpuSys > ecoLimit ? 15 : (cpuSys < ecoLimit - 10 ? 30 : (fpsNow == 15 ? 15 : 30)));
         if (want != fpsNow) { fpsNow = want; Engine.MaxFps = want; if (!gamePaused) GD.Print("кадры: " + want); }
     }
     float tbTarget = 0.043f, tbNow = 0.043f; double sizeLogAt;
+    // Pause = render at 4 FPS and keep the window visible (the last frame stays on screen, so there is never a blank desktop when a covering window goes away)
+    void ApplyGame(bool game)
+    {
+        if (game == gamePaused) return;
+        gamePaused = game; fpsNow = -1;
+        GD.Print(game ? "paused" : "running");
+    }
     void ExtraProcess(float dt)
     {
         if (Time.GetTicksMsec() > sizeLogAt && sizeLogAt >= 0) { sizeLogAt = -1; { var prog = FindWindow("Progman", null); GetWindowRect(prog, out var pr); GetWindowRect(hwnd, out var gr); GetClientRect(prog, out var pc); var dv = FindWindowEx(prog, IntPtr.Zero, "SHELLDLL_DefView", null); GetWindowRect(dv, out var dr); GD.Print($"Progman [{pr.L},{pr.T},{pr.R},{pr.B}] клиент [{pc.R},{pc.B}] DefView [{dr.L},{dr.T},{dr.R},{dr.B}] наше [{gr.L},{gr.T},{gr.R},{gr.B}]"); } GD.Print($"окно: {DisplayServer.WindowGetSize()}, вьюпорт: {GetViewport().GetVisibleRect().Size}, экран: {DisplayServer.ScreenGetSize()}"); }
@@ -64,6 +71,9 @@ public partial class Main
     }
     double AutoHi = 2.6, AutoMid = 1.7, AutoLo = 0.9;
 }
+
+
+
 
 
 

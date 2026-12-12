@@ -128,14 +128,8 @@ public partial class Main : Control
         while (udp.GetAvailablePacketCount() > 0)
         {
             var v = Json.ParseString(udp.GetPacket().GetStringFromUtf8()).AsGodotDictionary(); ExtraPacket(v);
-            bool game = v.ContainsKey("game") && v["game"].AsBool();
-            if (game != gamePaused)
-            {
-                gamePaused = game;
-                ShowWindow(hwnd, game ? 0 : 5);
-                fpsNow = -1;
-                GD.Print(game ? "ПАУЗА" : "работаем");
-            }
+            if (v.ContainsKey("ctl")) { ApplyGame(v["game"].AsBool()); continue; }   // instant pause/resume from the bridge's fast watcher
+            ApplyGame(v.ContainsKey("game") && v["game"].AsBool());
             if (v.ContainsKey("btnAt")) { buttons.BtnAt = (long)v["btnAt"].AsDouble(); buttons.Btn = (int)v["btn"].AsDouble(); }
             if (v.ContainsKey("drag")) progress.Drag = (float)v["drag"].AsDouble();
             buttons.Playing = v.ContainsKey("playing") && v["playing"].AsBool(); progress.Playing = buttons.Playing;
@@ -197,6 +191,7 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
+
 
 
 
