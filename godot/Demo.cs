@@ -10,7 +10,7 @@ public partial class Main
     void DemoSetup(string[] args)
     {
         string st = "poster"; double after = 6;
-        foreach (var a in args) { if (a.StartsWith("--style=")) st = a[8..]; else if (a.StartsWith("--shot=")) demoShot = a[7..]; else if (a.StartsWith("--after=")) after = double.Parse(a[8..], System.Globalization.CultureInfo.InvariantCulture); }
+        foreach (var a in args) { if (a.StartsWith("--style=")) st = a[8..]; else if (a.StartsWith("--shot=")) demoShot = a[7..]; else if (a.StartsWith("--pointer=")) { var q = a[10..].Split(','); Pointer.Fake = true; Pointer.OnDesktop = true; Pointer.Pos = new Vector2(float.Parse(q[0], System.Globalization.CultureInfo.InvariantCulture) * 1920, float.Parse(q[1], System.Globalization.CultureInfo.InvariantCulture) * 1080); } else if (a.StartsWith("--after=")) after = double.Parse(a[8..], System.Globalization.CultureInfo.InvariantCulture); }
         demoAt = Time.GetTicksMsec() + after * 1000; styleSetting = st; style = st; ApplyStyle();
         // обложка: цветные пятна (рисуем сами, чужих изображений нет)
         var img = Image.CreateEmpty(512, 512, false, Image.Format.Rgb8);
@@ -43,4 +43,5 @@ public partial class Main
         }
     }
 }
+
 

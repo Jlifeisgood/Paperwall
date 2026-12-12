@@ -138,7 +138,7 @@ public partial class Main : Control
             }
             if (v.ContainsKey("btnAt")) { buttons.BtnAt = (long)v["btnAt"].AsDouble(); buttons.Btn = (int)v["btn"].AsDouble(); }
             if (v.ContainsKey("drag")) progress.Drag = (float)v["drag"].AsDouble();
-            buttons.Playing = v.ContainsKey("playing") && v["playing"].AsBool();
+            buttons.Playing = v.ContainsKey("playing") && v["playing"].AsBool(); progress.Playing = buttons.Playing;
             if (v.ContainsKey("wxT")) { clock.Temp = v["wxT"].AsDouble(); clock.Code = (int)v["wxC"].AsDouble(); if (v.ContainsKey("wxN")) clock.City = v["wxN"].AsString().ToUpperInvariant(); precip.Code = testWx >= 0 ? testWx : clock.Code; }
             if (v.ContainsKey("bass")) bass = (float)v["bass"].AsDouble();
             if (!v.ContainsKey("has") || !v["has"].AsBool()) { info.Text = "нет музыки"; noMusic = true; if (engine.Lines != null) engine.Load(""); lastLyrVer = -1; continue; }
@@ -166,6 +166,7 @@ public partial class Main : Control
 
     public override void _Process(double delta)
     {
+        Pointer.Update(DisplayServer.ScreenGetPosition(DisplayServer.GetPrimaryScreen()));
         if (demo) DemoTick();
         Receive(); ExtraFps();
         if (gamePaused) return;
@@ -196,6 +197,7 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
+
 
 
 
