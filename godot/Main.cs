@@ -90,23 +90,7 @@ public partial class Main : Control
         bool layered = Array.IndexOf(args, "--layered") >= 0;
         demo = Array.IndexOf(args, "--demo") >= 0;
         if (!demo) {
-        var scr = DisplayServer.ScreenGetSize();
-        DisplayServer.WindowSetSize(scr);
-        DisplayServer.WindowSetPosition(Vector2I.Zero);
-        hwnd = (IntPtr)DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle);
-        var prog = FindWindow("Progman", null);
-        SendMessageTimeout(prog, 0x052C, IntPtr.Zero, IntPtr.Zero, 0, 1000, out _);
-        var dv = FindWindowEx(prog, IntPtr.Zero, "SHELLDLL_DefView", null);
-        long st = (long)GetWL(hwnd, -16);
-        st = (st & ~0x80000000L & ~0x00C00000L) | 0x40000000L | 0x10000000L | 0x04000000L;
-        SetWL(hwnd, -16, (IntPtr)st);
-        SetParent(hwnd, prog);
-        long ex = (long)GetWL(hwnd, -20);
-        ex |= 0x80 | 0x8000000 | (layered ? 0x80000 : 0);
-        SetWL(hwnd, -20, (IntPtr)ex);
-        if (layered) SetLayeredWindowAttributes(hwnd, 0, 255, 2);
-        SetWindowPos(hwnd, dv, 0, 0, scr.X, scr.Y, 0x0010 | 0x0040 | 0x0020);
-        GD.Print($"embedded hwnd={hwnd:X} parent={prog:X} layered={layered}");
+        EmbedUnderIcons(layered);
         } else { DisplayServer.WindowSetSize(new Vector2I(1920, 1080)); DisplayServer.WindowSetPosition(new Vector2I(20, 20)); }
 
         var bg = new ColorRect { Color = Colors.Black }; bg.SetAnchorsPreset(LayoutPreset.FullRect);

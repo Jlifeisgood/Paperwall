@@ -23,8 +23,8 @@ static class Buttons
     public const double BX0 = 0.32, BX1 = 0.68, BY = 0.838;
     public static volatile float Drag = -1; static long seekShowUntil; static float seekFrac;
     public static float ShowFrac => Drag >= 0 ? Drag : (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < seekShowUntil ? seekFrac : -1);
-    static bool OnBar(POINT p) => p.X >= BX0 * sw - 14 && p.X <= BX1 * sw + 14 && Math.Abs(p.Y - BY * sh) <= sh * 0.016;
-    static float FracOf(POINT p) => (float)Math.Clamp((p.X - BX0 * sw) / ((BX1 - BX0) * sw), 0, 1);
+    static bool OnBar(POINT p) => p.X >= ox + BX0 * sw - 14 && p.X <= ox + BX1 * sw + 14 && Math.Abs(p.Y - (oy + BY * sh)) <= sh * 0.016;
+    static float FracOf(POINT p) => (float)Math.Clamp((p.X - (ox + BX0 * sw)) / ((BX1 - BX0) * sw), 0, 1);
     static async Task Seek(float f)
     {
         try
@@ -38,11 +38,11 @@ static class Buttons
     public static volatile int LastBtn; public static long LastBtnAt;
     public static Func<GlobalSystemMediaTransportControlsSession?> Session = () => null;
     public static Action<string> Log = _ => { };
-    static HookProc? proc; static int sw = 1920, sh = 1080;
+    static HookProc? proc; static int sw = 1920, sh = 1080, ox, oy;
 
-    public static void Start(int screenW, int screenH)
+    public static void Start(int originX, int originY, int screenW, int screenH)
     {
-        sw = screenW; sh = screenH;
+        ox = originX; oy = originY; sw = screenW; sh = screenH;
         var t = new Thread(() =>
         {
             proc = Hook;
@@ -77,7 +77,7 @@ static class Buttons
                 int btn = 0;
                 for (int i = 0; i < 3; i++)
                 {
-                    double cx = (CX + (i - 1) * GAP) * sw, cy = CY * sh, r = R * sw;
+                    double cx = ox + (CX + (i - 1) * GAP) * sw, cy = oy + CY * sh, r = R * sw;
                     if (Math.Pow(m.pt.X - cx, 2) + Math.Pow(m.pt.Y - cy, 2) <= r * r) { btn = i + 1; break; }
                 }
                 if (btn != 0 && OnDesktop(m.pt)) { var b = btn; Task.Run(() => Press(b)); }
@@ -108,4 +108,5 @@ static class Buttons
         catch (Exception e) { Log("кнопка: ошибка " + e.Message); }
     }
 }
+
 

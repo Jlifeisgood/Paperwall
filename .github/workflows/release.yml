@@ -28,12 +28,17 @@ jobs:
         run: |
           & $env:GODOT --headless --path godot --import
           $global:LASTEXITCODE = 0
-      - name: Сборка релиза
+      - name: Inno Setup
         shell: pwsh
-        run: ./release.ps1 -Godot $env:GODOT -Templates "$PWD\tpl\templates" -Version "${{ github.ref_name }}"
+        run: choco install innosetup -y --no-progress
+      - name: Build release (zip + installer)
+        shell: pwsh
+        run: ./release.ps1 -Godot $env:GODOT -Templates "$PWD\tpl\templates" -Version "${{ github.ref_name }}" -Iscc "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
       - name: Публикация релиза
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.zip
+          files: |
+            dist/*.zip
+            dist/Paperwall-Setup-*.exe
           body_path: release-notes.md
           name: Paperwall ${{ github.ref_name }}

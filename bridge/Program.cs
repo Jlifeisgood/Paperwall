@@ -166,8 +166,11 @@ class Program
         }
     }
 
+    [DllImport("user32")] static extern bool SetProcessDPIAware();
     static async Task Main(string[] args)
     {
+        SetProcessDPIAware();
+        if (args.Contains("--restore-ui")) { Immersive.Restore(); return; }   // safety: bring back icons and taskbar if they stayed hidden
         if (args.Length >= 2 && args[0] == "--check")
         {   // проверка текстов: файл со строками "исполнитель|название|секунд"
             var res = new List<string>();
@@ -193,7 +196,7 @@ class Program
         var udp = new UdpClient(); var ep = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 47800);
         var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
         Buttons.Log = Log; Buttons.Session = () => mgr.GetCurrentSession();
-        Buttons.Start(GetSystemMetrics(0), GetSystemMetrics(1));
+        { var pb = System.Windows.Forms.Screen.PrimaryScreen!.Bounds; Buttons.Start(pb.X, pb.Y, pb.Width, pb.Height); Immersive.Primary = pb; }
         string lyrPath = ""; int lyrVer = 0; string lyrKey = ""; Lyrics.Log = Log; string lastWhy = ""; string lastKey = ""; string coverPath = ""; int coverVer = 0; bool lastGame = false; bool lastPlaying = false;
         while (true)
         {
@@ -244,6 +247,8 @@ class Program
         }
     }
 }
+
+
 
 
 

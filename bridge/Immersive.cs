@@ -21,7 +21,7 @@ static class Immersive
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
 
-    public static volatile bool Enabled = true, Playing;
+    public static volatile bool Enabled = true, Playing; public static System.Drawing.Rectangle Primary = new(0, 0, 1920, 1080);
     static bool hidden; public static bool IsHidden => hidden; static long revealUntil;
     static readonly HashSet<string> SkipProc = new() { "Godot_v4.7.2-stable_mono_win64", "Godot_v4.7.2-stable_mono_win64_console", "PepelBridge", "explorer", "ShellExperienceHost", "SearchHost", "StartMenuExperienceHost", "TextInputHost", "ApplicationFrameHost" };
 
@@ -73,8 +73,8 @@ static class Immersive
                     bool want = Enabled && Playing && !AnyWindow();
                     if (want && GetCursorPos(out var p))
                     {
-                        var prog = FindWindow("Progman", null); GetWindowRect(prog, out var sr);
-                        if (p.Y >= sr.B - 3 || p.X <= sr.L + 2) revealUntil = Environment.TickCount64 + 4000;
+                        var sr = Primary;
+                        if ((p.Y >= sr.Bottom - 3 && p.Y < sr.Bottom + 3 && p.X >= sr.Left && p.X < sr.Right) || (p.X <= sr.Left + 2 && p.X >= sr.Left - 2 && p.Y >= sr.Top && p.Y < sr.Bottom)) revealUntil = Environment.TickCount64 + 4000;
                         if (Environment.TickCount64 < revealUntil) want = false;
                     }
                     if (want) Set(true);                       // повторяем: проводник иногда сам возвращает панель
@@ -86,4 +86,5 @@ static class Immersive
         });
     }
 }
+
 

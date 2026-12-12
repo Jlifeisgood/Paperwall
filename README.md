@@ -33,10 +33,14 @@ Taken in demo mode with an invented track and lyrics (`godot -- --demo --style=<
 | ![stack](docs/screenshots/stack.jpg) | ![book](docs/screenshots/book.jpg) | ![chat](docs/screenshots/chat.jpg) |
 
 ## Download
-Grab `Paperwall-*-win64.zip` from [Releases](https://github.com/Jlifeisgood/Paperwall/releases), unzip it and run `Paperwall.exe`. Nothing to install (.NET is bundled). The files are unsigned, so Windows SmartScreen may warn you: click "More info" → "Run anyway".
+Get one of these from [Releases](https://github.com/Jlifeisgood/Paperwall/releases):
+- **`Paperwall-Setup-*.exe`** — installer (per-user, no admin rights; optional autostart; clean uninstall).
+- **`Paperwall-*-win64.zip`** — portable: unzip and run `Paperwall.exe`.
 
+Nothing else to install (.NET is bundled). The files are unsigned, so Windows SmartScreen may warn you: click "More info" → "Run anyway". If the taskbar or icons ever stay hidden after a crash, run `Paperwall.exe --restore-ui`.
 ## Requirements
-- Windows 11 24H2 or newer (tested on build 26300). Windows 10 and older Windows 11 builds are **untested**.
+- Windows 11 24H2 or newer: tested (build 26300).
+- Windows 10 and Windows 11 before 24H2: a classic `WorkerW` embedding path is implemented but **untested on real machines** — please report results in Issues.
 - A GPU with Vulkan (rendering under the icons only works with Vulkan).
 - To build from source: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) and [Godot 4.7 Mono](https://godotengine.org/download/windows/).
 
@@ -68,7 +72,7 @@ Two programs talk over UDP on `127.0.0.1:47800`:
 - `godot/` (Godot 4, Mono) embeds its window as a child of `Progman` under `SHELLDLL_DefView`, renders with Vulkan, and draws the shader (`shaders/liquid.gdshader`) and the lyric styles (`StyleLayers.cs`, `PosterLayer.cs`).
 
 ## Limitations
-- Layout is defined as fractions of the screen and assumes a single primary monitor (tested at 1920×1080).
+- The wallpaper is drawn on the **primary monitor only** (other monitors keep the normal wallpaper). Layout uses fractions of the screen; tested at 1920×1080 on one monitor.
 - The binaries are not code-signed; SmartScreen or an antivirus may complain because of the mouse hook (it only reads click coordinates for the wallpaper buttons).
 - Lyrics come from the open LRCLIB database and may be missing for some songs. "Slowed/reverb" versions are not searched.
 - Weather comes from Open-Meteo, free for non-commercial use (CC BY 4.0 data).

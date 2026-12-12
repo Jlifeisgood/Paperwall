@@ -1,7 +1,8 @@
 ﻿param(
   [Parameter(Mandatory)] [string]$Godot,       # Godot_v4.7.2-stable_mono_win64_console.exe
   [Parameter(Mandatory)] [string]$Templates,   # папка с распакованными шаблонами экспорта (windows_release_x86_64.exe внутри)
-  [string]$Version = '0.1.0'
+  [string]$Version = '0.1.0',
+  [string]$Iscc = ''
 )
 # Собирает релиз: Paperwall-<версия>-win64.zip (мост + обои, ничего устанавливать не нужно)
 $ErrorActionPreference = 'Stop'
@@ -48,3 +49,8 @@ $zip = Join-Path $root "dist\Paperwall-$Version-win64.zip"
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path $dist -DestinationPath $zip
 "Готово: $zip ({0:N0} МБ)" -f ((Get-Item $zip).Length / 1MB)
+if (-not $Iscc) { $c = Get-Command ISCC.exe -ErrorAction SilentlyContinue; if ($c) { $Iscc = $c.Source } }
+if ($Iscc -and (Test-Path $Iscc)) {
+  & $Iscc "/DAppVersion=$($Version.TrimStart('v'))" "$root\installer.iss" | Out-Null
+  Get-ChildItem "$root\dist\Paperwall-Setup-*.exe" | ForEach-Object { "Installer: $($_.FullName) ({0:N0} MB)" -f ($_.Length / 1MB) }
+}
