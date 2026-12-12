@@ -101,13 +101,38 @@ static class Buttons
     [DllImport("user32")] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? title);
     [DllImport("user32")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+    [StructLayout(LayoutKind.Sequential)] struct WINDOWPLACEMENT { public int length, flags, showCmd; public POINT ptMin, ptMax; public RECT rcNormal; }
+    [DllImport("user32")] static extern bool GetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT wp);
+    [DllImport("user32")] static extern bool SetWindowPlacement(IntPtr h, ref WINDOWPLACEMENT wp);
+    static readonly Dictionary<IntPtr, WINDOWPLACEMENT> savedPlacement = new();
+    // The player must be on screen and unobstructed for a moment (Chromium does not paint hidden windows), so while we work it is
+    // shrunk and parked in the bottom-right corner of the primary monitor, on top but without taking focus.
+    static void MoveOffscreen(IntPtr win)
+    {
+        var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() }; if (!GetWindowPlacement(win, ref wp)) return;
+        if (!savedPlacement.ContainsKey(win)) { var s = wp; if (s.rcNormal.R - s.rcNormal.L < 400) s.rcNormal = new RECT { L = 320, T = 116, R = 1600, B = 916 }; savedPlacement[win] = s; }
+        var wa = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea; int w = Math.Min(860, wa.Width - 40), h = Math.Min(540, wa.Height - 40);
+        if (IsIconic(win)) ShowWindow(win, 4);   // SW_SHOWNOACTIVATE
+        SetWindowPos(win, (IntPtr)(-1), wa.Right - w - 16, wa.Bottom - h - 16, w, h, 0x0010 | 0x0040);   // TOPMOST, NOACTIVATE|SHOWWINDOW
+    }    static void PutBackMinimized(IntPtr win)
+    {
+        SetWindowPos(win, (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // drop TOPMOST
+        if (savedPlacement.TryGetValue(win, out var wp)) { wp.showCmd = 7; wp.length = Marshal.SizeOf<WINDOWPLACEMENT>(); SetWindowPlacement(win, ref wp); savedPlacement.Remove(win); }   // original place, minimized
+        else ShowWindow(win, 7);
+    }
+    static void PutBackVisible(IntPtr win)
+    {
+        SetWindowPos(win, (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        if (savedPlacement.TryGetValue(win, out var wp)) { wp.showCmd = 1; wp.length = Marshal.SizeOf<WINDOWPLACEMENT>(); SetWindowPlacement(win, ref wp); savedPlacement.Remove(win); }
+        else ShowWindow(win, 9);
+    }
     delegate bool EnumProc(IntPtr h, IntPtr l);
     static bool yandexBusy;
     static HashSet<uint> YandexPids() => new(System.Diagnostics.Process.GetProcessesByName("Яндекс Музыка").Select(p => (uint)p.Id));
     static List<IntPtr> YandexWindows()
     {
         var ids = YandexPids(); var l = new List<IntPtr>();
-        EnumWindows((h, _) => { if (IsWindowVisible(h)) { GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid)) { GetWindowRect(h, out var r); if (r.R - r.L > 300 && r.B - r.T > 300 || IsIconic(h)) l.Add(h); } } return true; }, IntPtr.Zero);
+        EnumWindows((h, _) => { if (IsWindowVisible(h)) { GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid)) { GetWindowRect(h, out var r); if ((r.R - r.L > 300 && r.B - r.T > 300) || IsIconic(h)) l.Add(h); } } return true; }, IntPtr.Zero);
         return l;
     }
     static void MinimizeYandexWindows() { foreach (var h in YandexWindows()) if (!IsIconic(h)) ShowWindow(h, 7); }   // SW_SHOWMINNOACTIVE
@@ -122,17 +147,15 @@ static class Buttons
     {
         try
         {
-            if (IsIconic(win)) ShowWindow(win, 4);   // SW_SHOWNOACTIVATE
-            // Chromium stops painting a fully covered window, so lift it above the others (without stealing focus) while we look at it
-            SetWindowPos(win, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);   // TOPMOST, NOSIZE|NOMOVE|NOACTIVATE|SHOWWINDOW
-            Thread.Sleep(900);
+            if (!savedPlacement.ContainsKey(win) && IsIconic(win)) MoveOffscreen(win);
+            Thread.Sleep(500);
             GetWindowRect(win, out var wr); int w = wr.R - wr.L, h = wr.B - wr.T; if (w < 300 || h < 300) return false;
             using var bmp = new System.Drawing.Bitmap(w, h);
             using (var g = System.Drawing.Graphics.FromImage(bmp)) { var hdc = g.GetHdc(); PrintWindow(win, hdc, 2); g.ReleaseHdc(hdc); }   // PW_RENDERFULLCONTENT
             long sx = 0, sy = 0, n = 0;
             for (int y = (int)(h * 0.74); y < h; y += 2) for (int x = 0; x < w; x += 2)
             { var c = bmp.GetPixel(x, y); if (c.R > 235 && c.G > 195 && c.G < 240 && c.B < 80) { sx += x; sy += y; n++; } }
-            if (n < 60) { SetWindowPos(win, (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); Log($"play button not found (yellow pixels: {n})"); return false; }
+            if (n < 60) { Log($"play button not found (yellow pixels: {n})"); return false; }
             int cx = (int)(sx / n), cy = (int)(sy / n);
             var rw = FindChild(win, "Chrome_RenderWidgetHostHWND"); var target = rw != IntPtr.Zero ? rw : win;
             var org = new POINT { X = 0, Y = 0 }; ClientToScreen(target, ref org);
@@ -141,7 +164,6 @@ static class Buttons
             PostMessage(target, 0x0201, (IntPtr)1, lp); Thread.Sleep(60);           // WM_LBUTTONDOWN
             PostMessage(target, 0x0202, IntPtr.Zero, lp);                           // WM_LBUTTONUP
             Log($"play button clicked at window ({cx},{cy})");
-            Thread.Sleep(300); SetWindowPos(win, (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // back to normal z-order
             return true;
         }
         catch (Exception e) { Log("play button: error " + e.Message); return false; }
@@ -158,7 +180,7 @@ static class Buttons
                 if (!File.Exists(exe)) { Log("Yandex Music is not installed"); return; }
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true }); launched = true; Log("button play: launching Yandex Music");
             }
-            bool played = false, clicked = false; int clicks = 0; var t0 = DateTime.UtcNow; double lastTry = -10;
+            bool played = false, clicked = false; int clicks = 0; var t0 = DateTime.UtcNow; double lastTry = -10; var moved = new HashSet<IntPtr>();
             while ((DateTime.UtcNow - t0).TotalSeconds < 50)
             {
                 var s = Session();
@@ -168,16 +190,18 @@ static class Buttons
                     if (st == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing) { played = true; break; }
                     await s.TryPlayAsync(); await Task.Delay(1500); continue;
                 }
+                // a window we launched (or one that was minimized) is taken off-screen the moment it appears; a window the user is looking at stays where it is
+                foreach (var wh in YandexWindows()) if (!moved.Contains(wh) && !savedPlacement.ContainsKey(wh) && (launched || IsIconic(wh))) { MoveOffscreen(wh); moved.Add(wh); }
                 double el = (DateTime.UtcNow - t0).TotalSeconds;
                 if (clicks < 3 && el > (launched ? 7 : 0) && el - lastTry > 6)
                 {   // no media session yet: press the play button in the player bar
                     lastTry = el; var wins = YandexWindows();
                     if (wins.Count > 0 && TryClickPlay(wins[0])) { clicked = true; clicks++; }
                 }
-                await Task.Delay(500);
+                await Task.Delay(100);
             }
-            if (played) { await Task.Delay(1200); MinimizeYandexWindows(); Log("button play: music is playing, Yandex window minimized"); }
-            else { foreach (var h in YandexWindows()) if (IsIconic(h)) ShowWindow(h, 9); Log(clicked ? "button play: clicked but no playback detected" : "button play: nothing to resume (no player bar); Yandex window is shown so you can start music"); }
+            if (played) { await Task.Delay(1200); foreach (var h in moved) PutBackMinimized(h); Log("button play: music is playing, Yandex window stayed out of sight (minimized)"); }
+            else { foreach (var h in moved) PutBackVisible(h); Log(clicked ? "button play: clicked but no playback detected" : "button play: nothing to resume (no player bar); Yandex window is shown so you can start music"); }
         }
         catch (Exception e) { Log("button play: error " + e.Message); }
         finally { yandexBusy = false; }
@@ -199,6 +223,9 @@ static class Buttons
         catch (Exception e) { Log("кнопка: ошибка " + e.Message); }
     }
 }
+
+
+
 
 
 
