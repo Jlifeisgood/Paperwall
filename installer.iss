@@ -44,11 +44,14 @@ Name: "{userdesktop}\Paperwall"; Filename: "{app}\Paperwall.exe"; Tasks: desktop
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Pepel-wallpaper"; ValueData: """{app}\Paperwall.exe"""; Tasks: autostart; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"; ValueType: binary; ValueName: "Pepel-wallpaper"; ValueData: "02 00 00 00 00 00 00 00 00 00 00 00"; Tasks: autostart; Flags: uninsdeletevalue
 
 [Run]
+Filename: "schtasks.exe"; Parameters: "/Create /TN ""Paperwall"" /TR ""\""{app}\Paperwall.exe\"""" /SC ONLOGON /DELAY 0000:10 /F"; Flags: runhidden; Tasks: autostart
 Filename: "{app}\Paperwall.exe"; Description: "Launch Paperwall"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/Delete /TN ""Paperwall"" /F"; Flags: runhidden; RunOnceId: "DelTask"
 Filename: "{app}\Paperwall.exe"; Parameters: "--restore-ui"; Flags: runhidden; RunOnceId: "RestoreUi"
 Filename: "taskkill.exe"; Parameters: "/f /im Paperwall-Wallpaper.exe"; Flags: runhidden; RunOnceId: "KillWallpaper"
 Filename: "taskkill.exe"; Parameters: "/f /im Paperwall.exe"; Flags: runhidden; RunOnceId: "KillBridge"
@@ -62,3 +65,4 @@ begin
   Exec('taskkill.exe', '/f /im Paperwall.exe', '', SW_HIDE, ewWaitUntilTerminated, R);
   Result := '';
 end;
+

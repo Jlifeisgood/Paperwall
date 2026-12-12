@@ -136,6 +136,7 @@ class Program
 
     // windows of our own processes (bridge and the wallpaper itself) must never count as "something covering the desktop"
     public static bool IsOwn(uint pid) { try { return pid == (uint)Environment.ProcessId || (GodotProc != null && !GodotProc.HasExited && pid == (uint)GodotProc.Id); } catch { return false; } }
+    static Mutex? singleInstance;
     public static volatile bool WallEnabled = true; public static System.Diagnostics.Process? GodotProc;
     public static void SetWall(bool on)
     {
@@ -189,6 +190,8 @@ class Program
             }
             File.WriteAllLines(args[1] + ".результат.txt", res); return;
         }
+        // one instance only: autostart can fire from several places (Run key, scheduled task) — a second copy just exits
+        singleInstance = new Mutex(true, @"Local\PaperwallBridge", out bool firstInstance); if (!firstInstance) return;
         Directory.CreateDirectory(Dir); Cfg.Migrate();
         Log("мост запущен");
         // сторож: --run "<godot.exe>" "<папка проекта>" — запускает Godot и перезапускает при падении (не чаще 4 раз за 2 минуты)
@@ -267,6 +270,7 @@ class Program
         }
     }
 }
+
 
 
 

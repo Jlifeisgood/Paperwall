@@ -36,16 +36,23 @@ static class Tray
     static bool AutoStartOn() { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue(RunName) != null || k?.GetValue(RunNameOld) != null; }
     static void SetAutoStart(bool on)
     {
-        using var k = Registry.CurrentUser.OpenSubKey(RunKey, true)!;
+        const string Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        using var k = Registry.CurrentUser.OpenSubKey(RunKey, true)!; using var a = Registry.CurrentUser.CreateSubKey(Approved);
         k.DeleteValue(RunNameOld, false);
         if (on && Program.RunArgs.Length == 3)
         {
-            k.SetValue(RunName, $"\"{Environment.ProcessPath}\" --run \"{Program.RunArgs[1]}\" \"{Program.RunArgs[2]}\"");
+            var cmd = $"\"{Environment.ProcessPath}\"";
+            k.SetValue(RunName, cmd + (Program.RunArgs[1].EndsWith("Paperwall-Wallpaper.exe", StringComparison.OrdinalIgnoreCase) ? "" : $" --run \"{Program.RunArgs[1]}\" \"{Program.RunArgs[2]}\""));
+            a.SetValue(RunName, new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, RegistryValueKind.Binary);   // Windows 11 only runs entries it has an "enabled" record for
+            RunSchtasks($"/Create /TN \"Paperwall\" /TR \"\\\"{Environment.ProcessPath}\\\"\" /SC ONLOGON /DELAY 0000:10 /F");   // second, more reliable trigger; a mutex keeps a single instance
             Program.Log("autostart on");
         }
-        else { k.DeleteValue(RunName, false); Program.Log("autostart off"); }
+        else { k.DeleteValue(RunName, false); a.DeleteValue(RunName, false); RunSchtasks("/Delete /TN \"Paperwall\" /F"); Program.Log("autostart off"); }
     }
-    static Icon MakeIcon()
+    static void RunSchtasks(string args)
+    {
+        try { using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", args) { CreateNoWindow = true, UseShellExecute = false }); p?.WaitForExit(8000); } catch (Exception e) { Program.Log("schtasks: " + e.Message); }
+    }    static Icon MakeIcon()
     {
         using var bm = new Bitmap(32, 32); using var g = Graphics.FromImage(bm); g.SmoothingMode = SmoothingMode.AntiAlias;
         using var br = new LinearGradientBrush(new Rectangle(0, 0, 32, 32), Color.FromArgb(255, 200, 120), Color.FromArgb(150, 70, 200), 60f);
@@ -108,4 +115,5 @@ static class Tray
         t.SetApartmentState(ApartmentState.STA); t.Start();
     }
 }
+
 
