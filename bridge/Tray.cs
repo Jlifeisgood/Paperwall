@@ -22,6 +22,17 @@ static class Tray
         }
         catch (Exception e) { Program.Log("artist style: error " + e.Message); }
     }
+    // manual per-song correction on top of the automatic one: song_offsets["artist|title"] (seconds, positive = lyrics later)
+    static void Nudge(double d)
+    {
+        var key = Program.CurrentArtist + "|" + Program.CurrentTitle; if (key == "|") return;
+        try
+        {
+            var n = Cfg.Load(); var m = n["song_offsets"]?.AsObject() ?? new JsonObject(); double cur = m[key]?.GetValue<double>() ?? 0; m[key] = Math.Round(cur + d, 2); n["song_offsets"] = m; Cfg.Save(n);
+            Program.Log($"lyrics offset for \"{key}\": {cur + d:+0.00;-0.00} s");
+        }
+        catch (Exception e) { Program.Log("offset: error " + e.Message); }
+    }
     static bool AutoStartOn() { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue(RunName) != null || k?.GetValue(RunNameOld) != null; }
     static void SetAutoStart(bool on)
     {
@@ -63,6 +74,8 @@ static class Tray
         foreach (var id in StyleIds) { if (id == "auto") continue; var ai = new ToolStripMenuItem(Loc.Tr("s_" + id)); ai.Click += (_, _) => SetArtistStyle(id); art.DropDownItems.Add(ai); }
         var reset = new ToolStripMenuItem(Loc.Tr("artist_reset")); reset.Click += (_, _) => SetArtistStyle(null); art.DropDownItems.Add(reset);
         menu.Items.Add(art);
+        var ne = new ToolStripMenuItem(Loc.Tr("nudge_early")); ne.Click += (_, _) => Nudge(-0.25); menu.Items.Add(ne);
+        var nl = new ToolStripMenuItem(Loc.Tr("nudge_late")); nl.Click += (_, _) => Nudge(+0.25); menu.Items.Add(nl);
         bool imm = Cfg.Load()["hide_ui_during_song"]?.GetValue<bool>() ?? true; Immersive.Enabled = imm;
         var immI = new ToolStripMenuItem(Loc.Tr("hide_ui")) { Checked = imm, CheckOnClick = true };
         immI.CheckedChanged += (_, _) => { Immersive.Enabled = immI.Checked; Cfg.Set("hide_ui_during_song", immI.Checked); };
@@ -95,3 +108,4 @@ static class Tray
         t.SetApartmentState(ApartmentState.STA); t.Start();
     }
 }
+

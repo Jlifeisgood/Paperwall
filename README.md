@@ -66,6 +66,7 @@ Build a release zip: `.\release.ps1 -Godot <Godot ..._console.exe> -Templates <f
 | `hide_ui_during_song` | hide icons and taskbar during a song |
 | `eco_cpu_threshold` | system CPU % above which the wallpaper drops to 15 FPS |
 | `artist_styles` | per-artist style overrides |
+| `song_offsets` | per-song lyrics timing correction in seconds (set from the tray: Lyrics earlier/later) |
 ## How it works
 Two programs talk over UDP on `127.0.0.1:47800`:
 - `bridge/` (C#, .NET 8) reads the track from the Windows media controls (SMTC), listens to the audio (WASAPI loopback + FFT), looks up lyrics, detects windows covering the desktop, catches clicks on the wallpaper buttons (a read-only low-level mouse hook; clicks are not intercepted), draws the tray icon, and launches and supervises the renderer.

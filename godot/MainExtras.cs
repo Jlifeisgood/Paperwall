@@ -9,7 +9,7 @@ public partial class Main
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out RC r);
     [System.Runtime.InteropServices.DllImport("user32")] static extern bool GetClientRect(IntPtr h, out RC r);
     bool clockDuringSong; float clockA = 1f;
-    string styleSetting = "poster"; readonly Dictionary<string, string> artistStyles = new(); string? autoPick; string autoSong = "";
+    readonly Dictionary<string, double> songOffsets = new(); string styleSetting = "poster"; readonly Dictionary<string, string> artistStyles = new(); string? autoPick; string autoSong = "";
     double songStartMs; int onsetCnt; long lastOnsetSeen2; double levelSum; int levelN;
     float level, lvFast, lvSlow, dropV; double dropCool, cpuSys, ecoLimit = 70; int fpsNow = -1;
 
@@ -18,6 +18,8 @@ public partial class Main
         if (d.ContainsKey("style")) styleSetting = d["style"].AsString();
         clock.Lang = Loc.Resolve(d.ContainsKey("language") ? d["language"].AsString() : "auto");
         if (d.ContainsKey("eco_cpu_threshold")) ecoLimit = d["eco_cpu_threshold"].AsDouble();
+        songOffsets.Clear();
+        if (d.ContainsKey("song_offsets")) { var so = d["song_offsets"].AsGodotDictionary(); foreach (var k in so.Keys) songOffsets[k.AsString()] = so[k].AsDouble(); }
         artistStyles.Clear();
         if (d.ContainsKey("artist_styles")) { var m = d["artist_styles"].AsGodotDictionary(); foreach (var k in m.Keys) artistStyles[k.AsString()] = m[k].AsString(); }
     }
@@ -87,6 +89,7 @@ public partial class Main
     }
     double AutoHi = 2.6, AutoMid = 1.7, AutoLo = 0.9;
 }
+
 
 
 

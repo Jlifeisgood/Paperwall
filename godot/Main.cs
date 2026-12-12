@@ -172,7 +172,8 @@ public partial class Main : Control
         if (!demo && Time.GetTicksMsec() > settingsAt) { settingsAt = Time.GetTicksMsec() + 2000; LoadSettings(); }
         double rawCp = cp; progress.Cur = cp; progress.End = endS;
         cp += autoLead ?? textLead;   // позиция от плеера отстаёт от звука
-        engine.Onsets = onsets; engine.Lead = autoLead ?? textLead;
+        double nudge = songOffsets.TryGetValue(songKey, out var nv) ? nv : 0;
+        engine.Onsets = onsets; engine.Lead = autoLead ?? textLead; engine.Nudge = nudge; cp -= nudge;
         engine.Update(cp); Diag(rawCp, nowU);
         tone += ((engine.Lines != null && style == "poster" ? 1f : 0f) - tone) * Math.Min(1f, dt * 2f);
         foreach (var s in styles.Values) { s.Neon = neon; s.Beat = beat; }
@@ -192,6 +193,7 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
+
 
 
 

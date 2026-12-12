@@ -77,7 +77,7 @@ class Program
 {
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pepel");
     static StreamWriter? log;
-    public static volatile string CurrentArtist = "";
+    public static volatile string CurrentArtist = "", CurrentTitle = "";
     public static string[] RunArgs = Array.Empty<string>();
     public static void Log(string s)
     {
@@ -236,7 +236,7 @@ class Program
                     var key = $"{p.Artist}|{p.Title}";
                     if (key != lastKey)
                     {
-                        lastKey = key; CurrentArtist = p.Artist ?? ""; lyrPath = ""; lyrVer++; { var k = key; var ti = p.Title; var ar = p.Artist; var s2 = s; Task.Run(async () => { for (int tr = 0; tr < 4; tr++) { string? r = null; try { r = await Lyrics.Find(ti, ar, () => { try { return s2.GetTimelineProperties().EndTime.TotalSeconds; } catch { return 0; } }); } catch (Exception e) { Log("текст: ошибка " + e.Message); } if (lastKey != k) return; if (r != null) { lyrPath = r; lyrVer++; return; } await Task.Delay(20000); if (lastKey != k) return; } }); } Log($"трек: {p.Artist} — {p.Title}, {t.EndTime:mm\\:ss}");
+                        lastKey = key; CurrentArtist = p.Artist ?? ""; CurrentTitle = p.Title ?? ""; lyrPath = ""; lyrVer++; { var k = key; var ti = p.Title; var ar = p.Artist; var s2 = s; Task.Run(async () => { for (int tr = 0; tr < 4; tr++) { string? r = null; try { r = await Lyrics.Find(ti, ar, () => { try { return s2.GetTimelineProperties().EndTime.TotalSeconds; } catch { return 0; } }); } catch (Exception e) { Log("текст: ошибка " + e.Message); } if (lastKey != k) return; if (r != null) { lyrPath = r; lyrVer++; return; } await Task.Delay(20000); if (lastKey != k) return; } }); } Log($"трек: {p.Artist} — {p.Title}, {t.EndTime:mm\\:ss}");
                         if (p.Thumbnail != null)
                         {
                             try
@@ -267,6 +267,7 @@ class Program
         }
     }
 }
+
 
 
 

@@ -15,7 +15,7 @@ static class Lyrics
     public record Line(double t, string text);
     record Cand(int id, string track, string artist, double duration, string? synced, string? plain, bool instrumental);
 
-    static string CachePath(string key) => Path.Combine(Dir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes("v3|" + key)))[..16] + ".json");
+    static string CachePath(string key) => Path.Combine(Dir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes("v4|" + key)))[..16] + ".json");
 
     static double Score(Cand r, string tn, string tn2, string an, bool cyr, double endSec)
     {
@@ -130,9 +130,19 @@ static class Lyrics
         }
         else why = $"подходящего нет (кандидатов {list.Count}, лучший {bs:F1})";
         Log("текст: " + why);
-        File.WriteAllText(cp, JsonSerializer.Serialize(new { key, approx, src = why, lines = (lines ?? new()).Select(l => new { t = l.t, text = l.text }) }));
+        // other synced versions of the same song: the wallpaper compares them with the real vocals and may switch to a better one
+        var alts = new List<object>();
+        if (lines != null && best != null)
+            foreach (var (r, sc) in list.Values.Where(r => r.id != best.id && r.synced != null && (end <= 0 || r.duration <= 0 || Math.Abs(r.duration - end) <= 4))
+                         .Select(r => (r, Score(r, tn, Norm(clean2), an, cyr, end))).Where(x => x.Item2 >= Math.Max(4.5, bs - 3)).OrderByDescending(x => x.Item2).Take(3))
+            {
+                var al = ParseLrc(r.synced!); if (al != null && al.Count > 3) alts.Add(new { src = $"{r.artist} — {r.track} (id {r.id}, {sc:F1})", lines = al.Select(l => new { t = l.t, text = l.text }) });
+            }
+        if (alts.Count > 0) Log($"lyrics: {alts.Count} alternative version(s) kept for verification");
+        File.WriteAllText(cp, JsonSerializer.Serialize(new { key, approx, src = why, lines = (lines ?? new()).Select(l => new { t = l.t, text = l.text }), alts }));
         return lines == null ? "" : cp;
     }
 }
+
 
 
