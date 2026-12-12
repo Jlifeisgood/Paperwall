@@ -31,7 +31,7 @@ public partial class Main : Control
         int i = engine.Idx - 0; if (i < 0 || i == diagLine) return;
         // оцениваем предыдущую строку, когда прошло достаточно времени
         int j = i - 1; if (j < 0 || engine.Lines[j].Text == "") { diagLine = i; return; }
-        double tl = engine.Lines[j].T;
+        double tl = engine.OrigT(j);
         if (cp < tl + 1.6) return;
         diagLine = i;
         double? first = null;
@@ -44,7 +44,7 @@ public partial class Main : Control
                 var s = deltas.OrderBy(x => x).ToList(); double med = s[s.Count / 2];
                 double target = Math.Clamp(0.1 - med, -1.0, 3.0); autoLead = (autoLead ?? textLead) + 0.4 * (target - (autoLead ?? textLead));
             }
-            System.IO.File.AppendAllText(Dp, $"{tl:F2}\t{dl:+0.00;-0.00}\tсдвиг={(autoLead ?? textLead):F2}\t{engine.Lines[j].Text}\n");
+            System.IO.File.AppendAllText(Dp, $"{tl:F2}\t{dl:+0.00;-0.00}\tсдвиг={(autoLead ?? textLead):F2}\tпривязка={engine.Lines[j].T - tl:+0.00;-0.00}\t{engine.Lines[j].Text}\n");
         }
     }
     static readonly string Dp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "sync.txt");
@@ -141,7 +141,7 @@ public partial class Main : Control
             foreach (var s in styles.Values) { s.SongKey = songKey; s.Artist = curArtist; s.Title = curTitle; }
             posS = v["pos"].AsDouble(); posAtMs = v["posAt"].AsDouble(); endS = v["end"].AsDouble(); playing = v["playing"].AsBool(); foreach (var s in styles.Values) s.OnsetMs = (long)v["onset"].AsDouble();
             int lv = (int)v["lyrVer"].AsDouble();
-            if (lv != lastLyrVer) { lastLyrVer = lv; engine.Load(v["lyr"].AsString()); GD.Print("текст: " + (engine.Lines != null ? engine.Lines.Count + " строк" : "нет")); }
+            if (lv != lastLyrVer) { lastLyrVer = lv; engine.Load(v["lyr"].AsString()); GD.Print("текст: " + (engine.Lines != null ? engine.Lines.Count + " строк" : "нет")); OnLyricsLoaded(); }
             info.Text = $"{v["artist"].AsString()} — {v["title"].AsString()}  {(int)v["pos"].AsDouble()}/{(int)v["end"].AsDouble()}  bass {bass:F2}";
             int cv = (int)v["coverVer"].AsDouble();
             if (cv != lastCoverVer)
@@ -172,6 +172,7 @@ public partial class Main : Control
         if (!demo && Time.GetTicksMsec() > settingsAt) { settingsAt = Time.GetTicksMsec() + 2000; LoadSettings(); }
         double rawCp = cp; progress.Cur = cp; progress.End = endS;
         cp += autoLead ?? textLead;   // позиция от плеера отстаёт от звука
+        engine.Onsets = onsets; engine.Lead = autoLead ?? textLead;
         engine.Update(cp); Diag(rawCp, nowU);
         tone += ((engine.Lines != null && style == "poster" ? 1f : 0f) - tone) * Math.Min(1f, dt * 2f);
         foreach (var s in styles.Values) { s.Neon = neon; s.Beat = beat; }
@@ -191,6 +192,8 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
+
+
 
 
 

@@ -12,6 +12,24 @@ public class LyricsEngine
     public List<LLine>? Lines; public bool Approx; public double LyrT; public int Idx = -2;
     string schedKey = ""; int schedN; double schedLast; long schedOnset;
     public double LastReveal;
+    // Line snapping to the voice: the free LRC timings come from some other version of the song, so each line start is aligned
+    // to the first vocal onset heard near its listed time (after a short pause). Original times stay available for calibration.
+    public List<double>? Onsets; public double Lead; double[]? origT; bool[]? snapTried;
+    public double OrigT(int i) => origT != null && i >= 0 && i < origT.Length ? origT[i] : Lines![i].T;
+    void TrySnap(double t)
+    {
+        if (Lines == null || Onsets == null || snapTried == null) return;
+        int n = Idx + 1; if (n < 0) n = 0; if (n >= Lines.Count || snapTried[n]) return;
+        double tn = Lines[n].T; if (t < tn - 1.2) return;
+        double prevT = n > 0 ? Lines[n - 1].T : -1e9;
+        for (int k = 0; k < Onsets.Count; k++)
+        {
+            double o = Onsets[k] + Lead; if (o < tn - 1.2) continue; if (o > t || o > tn + 1.5) break;
+            double prev = k > 0 ? Onsets[k - 1] + Lead : -1e9;
+            if (o - prev >= 0.35 && o >= prevT + 0.5) { Lines[n].T = o; snapTried[n] = true; return; }
+        }
+        if (t > tn + 1.5) snapTried[n] = true;   // no clear voice start near the listed time: keep it as is
+    }
 
     public void Load(string path)
     {
@@ -21,7 +39,7 @@ public class LyricsEngine
         Approx = d["approx"].AsBool();
         var l = new List<LLine>();
         foreach (var v in d["lines"].AsGodotArray()) { var o = v.AsGodotDictionary(); l.Add(new LLine { T = o["t"].AsDouble(), Text = o["text"].AsString() }); }
-        if (l.Count > 3) Lines = l;
+        if (l.Count > 3) { Lines = l; origT = l.Select(x => x.T).ToArray(); snapTried = new bool[l.Count]; }
     }
 
     static int Vowels(string w) { int n = 0; bool prev = false; foreach (var ch in w.ToLowerInvariant()) { bool v = "аеёиоуыэюяaeiouyўӯәіїєáéíóúäöü".IndexOf(ch) >= 0; if (v && !prev) n++; prev = v; } return Math.Max(1, n); }
@@ -41,6 +59,7 @@ public class LyricsEngine
     public void Update(double t)
     {
         LyrT = t; if (Lines == null) return;
+        TrySnap(t);
         int i = -1; while (i + 1 < Lines.Count && Lines[i + 1].T <= t) i++;
         Idx = i;
     }
@@ -75,3 +94,4 @@ public class LyricsEngine
         return schedN - 1;
     }
 }
+

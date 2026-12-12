@@ -41,6 +41,22 @@ public partial class Main
         gamePaused = game; fpsNow = -1;
         GD.Print(game ? "paused" : "running");
     }
+    // Automatic style from the lyrics themselves (known as soon as they are loaded): words per second and line length
+    string? lyricPick; string lyricPickSong = "";
+    void OnLyricsLoaded()
+    {
+        lyricPick = null; if (engine.Lines == null) return;
+        double words = 0, dur = 0;
+        for (int i = 0; i < engine.Lines.Count; i++)
+        {
+            var t = engine.Lines[i].Text; if (string.IsNullOrWhiteSpace(t)) continue;
+            double d = Math.Min((i + 1 < engine.Lines.Count ? engine.Lines[i + 1].T : engine.Lines[i].T + 5) - engine.Lines[i].T, 6);
+            words += t.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length; dur += d;
+        }
+        double wps = dur > 0 ? words / dur : 0;
+        lyricPick = wps > 3.4 ? "poster" : wps > 2.7 ? "duo" : wps > 2.0 ? "spotify" : wps > 1.3 ? "stack" : "book";
+        autoPick = lyricPick; lyricPickSong = songKey; GD.Print($"auto style from lyrics: {wps:F2} words/s -> {lyricPick}");
+    }
     void ExtraProcess(float dt)
     {
         if (Time.GetTicksMsec() > sizeLogAt && sizeLogAt >= 0) { sizeLogAt = -1; { var prog = FindWindow("Progman", null); GetWindowRect(prog, out var pr); GetWindowRect(hwnd, out var gr); GetClientRect(prog, out var pc); var dv = FindWindowEx(prog, IntPtr.Zero, "SHELLDLL_DefView", null); GetWindowRect(dv, out var dr); GD.Print($"Progman [{pr.L},{pr.T},{pr.R},{pr.B}] клиент [{pc.R},{pc.B}] DefView [{dr.L},{dr.T},{dr.R},{dr.B}] наше [{gr.L},{gr.T},{gr.R},{gr.B}]"); } GD.Print($"окно: {DisplayServer.WindowGetSize()}, вьюпорт: {GetViewport().GetVisibleRect().Size}, экран: {DisplayServer.ScreenGetSize()}"); }
@@ -52,13 +68,13 @@ public partial class Main
         dropV = Mathf.Max(0f, dropV - dt / 1.4f); mat.SetShaderParameter("drop", dropV);
         // автостиль: за первые 20 секунд считаем плотность всплесков голоса и громкость
         long on = poster.OnsetMs;
-        if (songKey != autoSong) { autoSong = songKey; songStartMs = nowMs; onsetCnt = 0; levelSum = 0; levelN = 0; autoPick = null; lastOnsetSeen2 = on; }
+        if (songKey != autoSong) { autoSong = songKey; songStartMs = nowMs; onsetCnt = 0; levelSum = 0; levelN = 0; autoPick = lyricPickSong == songKey ? lyricPick : null; lastOnsetSeen2 = on; }
         if (playing)
         {
             if (on != lastOnsetSeen2) { lastOnsetSeen2 = on; onsetCnt++; }
             levelSum += level; levelN++;
             double el = (nowMs - songStartMs) / 1000.0;
-            if (autoPick == null && el >= 20 && levelN > 0)
+            if (autoPick == null && lyricPick == null && el >= 20 && levelN > 0)
             {
                 double dens = onsetCnt / el, lv = levelSum / levelN;
                 autoPick = dens > AutoHi && lv > 0.2 ? "poster" : dens > AutoMid ? "duo" : dens > AutoLo ? "stack" : "book";
@@ -71,6 +87,8 @@ public partial class Main
     }
     double AutoHi = 2.6, AutoMid = 1.7, AutoLo = 0.9;
 }
+
+
 
 
 
