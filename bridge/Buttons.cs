@@ -87,42 +87,80 @@ static class Buttons
         return CallNextHookEx(IntPtr.Zero, code, w, l);
     }
 
-    // --- Yandex Music: start it, press play (SMTC command or the media key), keep its window minimized ---
+    // --- Yandex Music: start it, press its yellow play button (found by colour, clicked with window messages: no cursor movement), minimize it ---
     [DllImport("user32")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32")] static extern bool ShowWindow(IntPtr h, int cmd);
-    [DllImport("user32")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32")] static extern bool GetClientRect(IntPtr h, out RECT r);
+    [DllImport("user32")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+    [DllImport("user32")] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string? cls, string? title);
+    [DllImport("user32")] static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
     delegate bool EnumProc(IntPtr h, IntPtr l);
     static bool yandexBusy;
-    static int MinimizeYandexWindows()
+    static HashSet<uint> YandexPids() => new(System.Diagnostics.Process.GetProcessesByName("Яндекс Музыка").Select(p => (uint)p.Id));
+    static List<IntPtr> YandexWindows()
     {
-        int n = 0; var ids = new HashSet<uint>(System.Diagnostics.Process.GetProcessesByName("Яндекс Музыка").Select(p => (uint)p.Id));
-        EnumWindows((h, _) => { if (IsWindowVisible(h) && !IsIconic(h)) { GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid)) { ShowWindow(h, 7); n++; } } return true; }, IntPtr.Zero);   // SW_SHOWMINNOACTIVE
-        return n;
+        var ids = YandexPids(); var l = new List<IntPtr>();
+        EnumWindows((h, _) => { if (IsWindowVisible(h)) { GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid)) { GetWindowRect(h, out var r); if (r.R - r.L > 300 && r.B - r.T > 300 || IsIconic(h)) l.Add(h); } } return true; }, IntPtr.Zero);
+        return l;
     }
-    static void RestoreYandexWindows()
+    static void MinimizeYandexWindows() { foreach (var h in YandexWindows()) if (!IsIconic(h)) ShowWindow(h, 7); }   // SW_SHOWMINNOACTIVE
+    static IntPtr FindChild(IntPtr parent, string cls)
     {
-        var ids = new HashSet<uint>(System.Diagnostics.Process.GetProcessesByName("Яндекс Музыка").Select(p => (uint)p.Id));
-        EnumWindows((h, _) => { if (IsWindowVisible(h) && IsIconic(h)) { GetWindowThreadProcessId(h, out uint pid); if (ids.Contains(pid)) ShowWindow(h, 9); } return true; }, IntPtr.Zero);
+        var c = FindWindowEx(parent, IntPtr.Zero, cls, null); if (c != IntPtr.Zero) return c;
+        for (var ch = FindWindowEx(parent, IntPtr.Zero, null, null); ch != IntPtr.Zero; ch = FindWindowEx(parent, ch, null, null)) { var r = FindChild(ch, cls); if (r != IntPtr.Zero) return r; }
+        return IntPtr.Zero;
+    }
+    // The player bar's play/pause button is a yellow disc at the bottom of the window.
+    static bool TryClickPlay(IntPtr win)
+    {
+        try
+        {
+            if (IsIconic(win)) ShowWindow(win, 4);   // SW_SHOWNOACTIVATE
+            // Chromium stops painting a fully covered window, so lift it above the others (without stealing focus) while we look at it
+            SetWindowPos(win, (IntPtr)(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);   // TOPMOST, NOSIZE|NOMOVE|NOACTIVATE|SHOWWINDOW
+            Thread.Sleep(900);
+            GetWindowRect(win, out var wr); int w = wr.R - wr.L, h = wr.B - wr.T; if (w < 300 || h < 300) return false;
+            using var bmp = new System.Drawing.Bitmap(w, h);
+            using (var g = System.Drawing.Graphics.FromImage(bmp)) { var hdc = g.GetHdc(); PrintWindow(win, hdc, 2); g.ReleaseHdc(hdc); }   // PW_RENDERFULLCONTENT
+            long sx = 0, sy = 0, n = 0;
+            for (int y = (int)(h * 0.74); y < h; y += 2) for (int x = 0; x < w; x += 2)
+            { var c = bmp.GetPixel(x, y); if (c.R > 235 && c.G > 195 && c.G < 240 && c.B < 80) { sx += x; sy += y; n++; } }
+            if (n < 60) { SetWindowPos(win, (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); Log($"play button not found (yellow pixels: {n})"); return false; }
+            int cx = (int)(sx / n), cy = (int)(sy / n);
+            var rw = FindChild(win, "Chrome_RenderWidgetHostHWND"); var target = rw != IntPtr.Zero ? rw : win;
+            var org = new POINT { X = 0, Y = 0 }; ClientToScreen(target, ref org);
+            int px = wr.L + cx - org.X, py = wr.T + cy - org.Y; IntPtr lp = (IntPtr)((py << 16) | (px & 0xFFFF));
+            PostMessage(target, 0x0200, IntPtr.Zero, lp); Thread.Sleep(80);        // WM_MOUSEMOVE
+            PostMessage(target, 0x0201, (IntPtr)1, lp); Thread.Sleep(60);           // WM_LBUTTONDOWN
+            PostMessage(target, 0x0202, IntPtr.Zero, lp);                           // WM_LBUTTONUP
+            Log($"play button clicked at window ({cx},{cy})");
+            Thread.Sleep(300); SetWindowPos(win, (IntPtr)(-2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // back to normal z-order
+            return true;
+        }
+        catch (Exception e) { Log("play button: error " + e.Message); return false; }
     }
     public static async Task StartYandexAndPlay()
     {
         if (yandexBusy) return; yandexBusy = true;
         try
         {
-            bool running = System.Diagnostics.Process.GetProcessesByName("Яндекс Музыка").Length > 0;
-            if (!running)
+            bool launched = false;
+            if (YandexPids().Count == 0)
             {
                 var exe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "YandexMusic", "Яндекс Музыка.exe");
                 if (!File.Exists(exe)) { Log("Yandex Music is not installed"); return; }
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true }); Log("button play: launching Yandex Music");
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true }); launched = true; Log("button play: launching Yandex Music");
             }
-            int keys = 0; bool played = false; var t0 = DateTime.UtcNow;
-            while ((DateTime.UtcNow - t0).TotalSeconds < 45)
+            bool played = false, clicked = false; int clicks = 0; var t0 = DateTime.UtcNow; double lastTry = -10;
+            while ((DateTime.UtcNow - t0).TotalSeconds < 50)
             {
-                if (!running && (DateTime.UtcNow - t0).TotalSeconds < 25) MinimizeYandexWindows();   // keep the freshly launched window out of the way
                 var s = Session();
                 if (s != null)
                 {
@@ -131,16 +169,19 @@ static class Buttons
                     await s.TryPlayAsync(); await Task.Delay(1500); continue;
                 }
                 double el = (DateTime.UtcNow - t0).TotalSeconds;
-                if (keys < 3 && el > 7 + keys * 9) { keys++; keybd_event(0xB3, 0, 0, UIntPtr.Zero); keybd_event(0xB3, 0, 2, UIntPtr.Zero); Log($"button play: media key sent ({keys})"); }
-                await Task.Delay(400);
+                if (clicks < 3 && el > (launched ? 7 : 0) && el - lastTry > 6)
+                {   // no media session yet: press the play button in the player bar
+                    lastTry = el; var wins = YandexWindows();
+                    if (wins.Count > 0 && TryClickPlay(wins[0])) { clicked = true; clicks++; }
+                }
+                await Task.Delay(500);
             }
-            if (played) { if (!running) { await Task.Delay(800); MinimizeYandexWindows(); } Log("button play: music is playing, Yandex window minimized"); }
-            else { if (!running) RestoreYandexWindows(); Log("button play: playback did not start within 45 s (Yandex has nothing to resume); its window is shown so you can press play"); }
+            if (played) { await Task.Delay(1200); MinimizeYandexWindows(); Log("button play: music is playing, Yandex window minimized"); }
+            else { foreach (var h in YandexWindows()) if (IsIconic(h)) ShowWindow(h, 9); Log(clicked ? "button play: clicked but no playback detected" : "button play: nothing to resume (no player bar); Yandex window is shown so you can start music"); }
         }
         catch (Exception e) { Log("button play: error " + e.Message); }
         finally { yandexBusy = false; }
     }
-
     static async Task Press(int b)
     {
         LastBtn = b; LastBtnAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -158,6 +199,8 @@ static class Buttons
         catch (Exception e) { Log("кнопка: ошибка " + e.Message); }
     }
 }
+
+
 
 
 
