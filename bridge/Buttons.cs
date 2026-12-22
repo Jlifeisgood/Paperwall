@@ -17,14 +17,22 @@ static class Buttons
     [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr h; public uint m; public IntPtr w, l; public uint t; public POINT p; }
     [StructLayout(LayoutKind.Sequential)] struct MSLL { public POINT pt; public uint data, flags, time; public IntPtr extra; }
 
-    // положение кнопок — доли экрана (те же числа в Godot, Main.cs)
-    public const double CX = 0.5, CY = 0.885, GAP = 0.0531, R = 0.0182;
-    // ползунок времени: доли экрана (те же числа в ProgressLayer.cs)
-    public const double BX0 = 0.32, BX1 = 0.68, BY = 0.838;
+    // Dock geometry: the same numbers as in godot/DockLayer.cs. x from the screen centre, y from the top, in pixels of a 1080-high screen.
+    const double BtnY = 938, BtnGap = 74, PlayR = 28, SkipR = 22, BarX0 = -165, BarX1 = 165, BarY = 986, NudgeY = 956, Nudge1 = 282, Nudge2 = 386, NudgeR = 19, ModeX0 = 424, ModeX1 = 540, ModeY0 = 936, ModeY1 = 976, IdleY = 956;
+    static (double x, double y) Local(POINT p) { double u = sh / 1080.0; return ((p.X - ox - sw / 2.0) / u, (p.Y - oy) / u); }
+    static int HitButton(POINT p)
+    {
+        var (x, y) = Local(p); bool In(double cx, double cy, double r) => (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r;
+        if (Session() == null) return In(0, IdleY, PlayR) ? 2 : 0;   // no player: one play button in the middle of the small dock
+        if (In(-BtnGap, BtnY, SkipR)) return 1; if (In(0, BtnY, PlayR)) return 2; if (In(BtnGap, BtnY, SkipR)) return 3;
+        if (x >= ModeX0 && x <= ModeX1 && y >= ModeY0 && y <= ModeY1) return 4;
+        if (In(Nudge1, NudgeY, NudgeR)) return 5; if (In(Nudge2, NudgeY, NudgeR)) return 6;
+        return 0;
+    }
     public static volatile float Drag = -1; static long seekShowUntil; static float seekFrac;
     public static float ShowFrac => Drag >= 0 ? Drag : (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() < seekShowUntil ? seekFrac : -1);
-    static bool OnBar(POINT p) => p.X >= ox + BX0 * sw - 14 && p.X <= ox + BX1 * sw + 14 && Math.Abs(p.Y - (oy + BY * sh)) <= sh * 0.016;
-    static float FracOf(POINT p) => (float)Math.Clamp((p.X - (ox + BX0 * sw)) / ((BX1 - BX0) * sw), 0, 1);
+    static bool OnBar(POINT p) { var (x, y) = Local(p); return x >= BarX0 - 12 && x <= BarX1 + 12 && Math.Abs(y - BarY) <= 14; }
+    static float FracOf(POINT p) => (float)Math.Clamp((Local(p).x - BarX0) / (BarX1 - BarX0), 0, 1);
     static async Task Seek(float f)
     {
         try
@@ -74,12 +82,7 @@ static class Buttons
             else if (code >= 0 && msg == 0x0202) // WM_LBUTTONUP
             {
                 var m = Marshal.PtrToStructure<MSLL>(l);
-                int btn = 0;
-                for (int i = 0; i < 3; i++)
-                {
-                    double cx = ox + (CX + (i - 1) * GAP) * sw, cy = oy + CY * sh, r = R * sw;
-                    if (Math.Pow(m.pt.X - cx, 2) + Math.Pow(m.pt.Y - cy, 2) <= r * r) { btn = i + 1; break; }
-                }
+                int btn = HitButton(m.pt);
                 if (btn != 0 && OnDesktop(m.pt)) { var b = btn; Task.Run(() => Press(b)); }
             }
         }
@@ -209,6 +212,8 @@ static class Buttons
     static async Task Press(int b)
     {
         LastBtn = b; LastBtnAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (b == 4) return;                                             // next mode: handled by the wallpaper itself
+        if (b >= 5) { Tray.Nudge(b == 5 ? -0.25 : 0.25); return; }      // lyrics earlier / later for this song
         try
         {
             var s = Session();

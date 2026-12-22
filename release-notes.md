@@ -1,10 +1,26 @@
 Paperwall — live wallpaper for Windows 11 24H2+ (x64).
 
-Download `Paperwall-Setup-*.exe` (installer) or `Paperwall-*-win64.zip` (portable: unzip and run `Paperwall.exe`). Nothing to install (.NET is bundled). A tray icon appears.
+Download `Paperwall-Setup-*.exe` (installer) or `Paperwall-*-win64.zip` (portable: unzip and run `Paperwall.exe`). Nothing else to install (.NET is bundled). A tray icon appears.
 
-Fix: autostart now also writes the Windows 11 "StartupApproved" record and a logon scheduled task (a single-instance mutex prevents duplicates) — the Run entry alone was skipped at boot. Lyrics: other synced versions of a song are kept and the one matching the real vocals best is used; tray items "Lyrics earlier/later" nudge the timing per song (saved in settings.json, song_offsets). Lyrics now snap to the singer: each line start is aligned to the first vocal onset near its listed time (free LRC timings come from other versions of a song), and the auto style is chosen right away from the lyrics (words per second). Fixes: instant pause/resume (no blank desktop when a window is minimized), the ▶ button launches Yandex Music, presses its play button (found by colour, clicked with window messages, no cursor movement; the small player window is parked in the bottom-right corner only for a few seconds) and minimizes it (shows the window if nothing could be resumed), the wallpaper no longer pauses itself (its own window was treated as a covering window), no window flash on startup. New: animated buttons and seek bar (hover glow, press spring, click ripple, play/pause morph, hover time bubble), installer, Windows 10 / pre-24H2 support (classic embedding, untested on real machines), primary-monitor positioning, interface in 7 languages. Highlights: GPU liquid album-cover background, synced lyrics (LRCLIB) in six styles, on-wallpaper buttons and seek bar, clock and weather, auto-pause in games, auto style, hiding icons and taskbar during a song.
+**New look**
+- One player panel on the wallpaper: cover, title, ⏮ ⏯ ⏭, seek bar, lyrics timing − / +, next mode. Buttons react at once.
+- New clock and weather, softer background and edge light, title card before the first line.
+
+**New modes: neon sign, karaoke, vinyl, terminal, spectrum ring** — eleven in total
+- Auto now deals the modes like a shuffled deck, so every one of them appears: a new one per song and again about once a minute (`mode_change_sec`).
+- Songs without lyrics show the vinyl or the spectrum ring instead of an empty screen.
+
+**Lyrics timing**
+- When LRCLIB has several synced versions of a song, the timing most of them agree on is used.
+- Words follow the singing pace of each song (they used to run ahead on slow ones).
+- Pausing no longer shifts the lyrics in players that do not report the resume.
+- If the voice is clearly heard to be off, the offset is corrected and remembered. This rarely triggers on songs with a dense beat: use − / + there.
+- The old default offset of +1 s is gone.
+
+**Fixes**
+- Autostart: the scheduled task no longer stops the wallpaper after 72 hours and also starts on battery power.
 
 The files are unsigned, so Windows SmartScreen may warn you ("More info" → "Run anyway").
-Built automatically on GitHub from the source in this repository. The interface is localized: English, Russian, Uzbek, Turkish, Spanish, German, French (tray menu → Language).
+Interface: English, Russian, Uzbek, Turkish, Spanish, German, French (tray menu → Language).
 
 Author: shush.

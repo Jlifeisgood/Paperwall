@@ -24,6 +24,20 @@ public static class Loc
         ["fr"] = (new[] { "DIMANCHE", "LUNDI", "MARDI", "MERCREDI", "JEUDI", "VENDREDI", "SAMEDI" }, new[] { "JANVIER", "FÉVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET", "AOÛT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DÉCEMBRE" },
             new[] { "DÉGAGÉ", "PLUTÔT DÉGAGÉ", "PARTIELLEMENT NUAGEUX", "COUVERT", "BROUILLARD", "BRUINE", "PLUIE", "NEIGE", "AVERSES", "AVERSES DE NEIGE", "ORAGE" }, "{d} {m}"),
     };
+    // mode names and the few words on the dock
+    static readonly string[] ModeIds = { "spotify", "poster", "duo", "stack", "book", "chat", "neon", "karaoke", "vinyl", "terminal", "pulse" };
+    static readonly System.Collections.Generic.Dictionary<string, (string[] modes, string[] words)> M = new()
+    {
+        ["en"] = (new[] { "Lines", "Poster", "Duotone", "Stack", "Book", "Chat", "Neon", "Karaoke", "Vinyl", "Terminal", "Pulse" }, new[] { "lyrics", "Lyrics earlier", "Lyrics later" }),
+        ["ru"] = (new[] { "Строки", "Постер", "Дуотон", "Стопка", "Книга", "Чат", "Неон", "Караоке", "Винил", "Терминал", "Пульс" }, new[] { "текст", "Текст раньше", "Текст позже" }),
+        ["uz"] = (new[] { "Qatorlar", "Plakat", "Duoton", "To‘plam", "Kitob", "Chat", "Neon", "Karaoke", "Vinil", "Terminal", "Puls" }, new[] { "matn", "Matn oldinroq", "Matn keyinroq" }),
+        ["tr"] = (new[] { "Satırlar", "Poster", "Duoton", "Yığın", "Kitap", "Sohbet", "Neon", "Karaoke", "Plak", "Terminal", "Nabız" }, new[] { "söz", "Söz daha erken", "Söz daha geç" }),
+        ["es"] = (new[] { "Líneas", "Póster", "Duotono", "Pila", "Libro", "Chat", "Neón", "Karaoke", "Vinilo", "Terminal", "Pulso" }, new[] { "letra", "Letra antes", "Letra después" }),
+        ["de"] = (new[] { "Zeilen", "Poster", "Duoton", "Stapel", "Buch", "Chat", "Neon", "Karaoke", "Vinyl", "Terminal", "Puls" }, new[] { "Text", "Text früher", "Text später" }),
+        ["fr"] = (new[] { "Lignes", "Affiche", "Duotone", "Pile", "Livre", "Chat", "Néon", "Karaoké", "Vinyle", "Terminal", "Pouls" }, new[] { "paroles", "Paroles plus tôt", "Paroles plus tard" }),
+    };
+    public static string Mode(string l, string id) { int i = System.Array.IndexOf(ModeIds, id); return i < 0 ? id : M[l].modes[i]; }
+    public static string Word(string l, int i) => M[l].words[i];
     public static string Day(string l, int wd) => D[l].days[wd];
     public static string Date(string l, int d, int m) => D[l].fmt.Replace("{d}", d.ToString()).Replace("{m}", D[l].months[m - 1]);
     public static string Weather(string l, int code)

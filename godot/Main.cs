@@ -19,54 +19,98 @@ public partial class Main : Control
 
     PacketPeerUdp udp = new();
     Label info; ShaderMaterial mat; IntPtr hwnd;
-    int testWx = -1; ProgressLayer progress; PrecipLayer precip; ClockLayer clock; ButtonsLayer buttons; LyricsEngine engine = new(); PosterLayer poster; Dictionary<string, StyleBase> styles = new(); string style = "poster"; string curTitle = "", curArtist = ""; int lastLyrVer = -1; string songKey = ""; double posS, posAtMs, endS; bool playing; float tone;
-    double? autoLead; List<double> deltas = new(); List<double> onsets = new(); long lastOnsetSeen; int diagLine = -2; string diagKey = "";
-    void Diag(double cp, double nowU)
+    readonly float[] bandsIn = new float[32]; bool lyrDone;
+    int testWx = -1; DockLayer dock; IntroLayer intro; PrecipLayer precip; ClockLayer clock; LyricsEngine engine = new(); PosterLayer poster; Dictionary<string, StyleBase> styles = new(); string style = "poster"; string curTitle = "", curArtist = ""; int lastLyrVer = -1; string songKey = ""; double posS, posAtMs, endS; bool playing; float tone;
+    List<double> onsets = new(); List<double>? scanLines; string scanKey = ""; double onsetAge;
+    void AudioPacket(Godot.Collections.Dictionary v)
     {
-        long on = poster.OnsetMs;
-        if (on != lastOnsetSeen && on > 0) { lastOnsetSeen = on; onsets.Add(cp - (nowU - on) / 1000.0); if (onsets.Count > 400) onsets.RemoveAt(0); }
-        if (engine.Lines == null || !playing) return;
-        if (diagKey != songKey) { diagKey = songKey; diagLine = -2; onsets.Clear(); deltas.Clear(); autoLead = null; System.IO.File.AppendAllText(Dp, $"# {songKey}\n"); }
-        // строка L закончилась «слушать» через 1.6 с после своего времени
-        int i = engine.Idx - 0; if (i < 0 || i == diagLine) return;
-        // оцениваем предыдущую строку, когда прошло достаточно времени
-        int j = i - 1; if (j < 0 || engine.Lines[j].Text == "") { diagLine = i; return; }
-        double tl = engine.OrigT(j);
-        if (cp < tl + 1.6) return;
-        diagLine = i;
-        double? first = null;
-        for (int k = 0; k < onsets.Count; k++) { double o = onsets[k]; if (o < tl - 1.2 || o > tl + 1.6) continue; double prev = k > 0 ? onsets[k - 1] : -99; if (o - prev >= 0.35) { first = o; break; } }
-        if (first != null)
+        SyncScan();
+        bass = (float)v["bass"].AsDouble(); level = (float)v["level"].AsDouble();
+        double nowU = Time.GetUnixTimeFromSystem() * 1000;
+        if (v.ContainsKey("btnAt")) { dock.Btn = (int)v["btn"].AsDouble(); dock.BtnAt = (long)v["btnAt"].AsDouble(); dock.Drag = (float)v["drag"].AsDouble(); }
+        if (v.ContainsKey("fft")) { int i = 0; foreach (var x in v["fft"].AsGodotArray()) if (i < 32) bandsIn[i++] = (float)x.AsDouble() / 100f; }
+        foreach (var o in v["on"].AsGodotArray())
         {
-            double dl = first.Value - tl; deltas.Add(dl); if (deltas.Count > 7) deltas.RemoveAt(0);
-            if (deltas.Count >= 4)
-            {   // подстраиваем сдвиг: первый всплеск голоса должен приходить сразу после времени строки
-                var s = deltas.OrderBy(x => x).ToList(); double med = s[s.Count / 2];
-                double target = Math.Clamp(0.1 - med, -1.0, 3.0); autoLead = (autoLead ?? textLead) + 0.4 * (target - (autoLead ?? textLead));
-            }
-            System.IO.File.AppendAllText(Dp, $"{tl:F2}\t{dl:+0.00;-0.00}\tсдвиг={(autoLead ?? textLead):F2}\tпривязка={engine.Lines[j].T - tl:+0.00;-0.00}\t{engine.Lines[j].Text}\n");
+            double on = o.AsDouble(); foreach (var s in styles.Values) s.OnsetMs = (long)on;
+            if (!playing || noMusic) continue;
+            onsets.Add(posS + (on - posAtMs) / 1000.0); onsetAge += nowU - on;
         }
     }
+    // Timing check by ear of the computer. Every offset from -2 to +2 s is tried; the right one is where line starts best coincide with voice starts.
+    // It is trusted only if the peak stands out (z), is clearly better than the current offset and than any other peak (drums give several equal ones),
+    // and two checks in a row agree. The result is remembered for this version of the lyrics and used from the first second next time.
+    double learned, learnedCur, nextScan; double? candidate; bool hasLearned; static Dictionary<string, double> memory;
+    static string Mp => System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Dp)!, "offsets.json");
+    static Dictionary<string, double> Memory { get { if (memory == null) { try { memory = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, double>>(System.IO.File.ReadAllText(Mp)); } catch { } memory ??= new(); } return memory; } }
+    string MemKey => songKey + "|" + engine.Ver;
+    void SyncScan()
+    {
+        if (scanKey != songKey)
+        {
+            try { Report(); } catch (Exception e) { GD.Print("sync: " + e.Message); }
+            scanKey = songKey; onsets.Clear(); onsetAge = 0; scanLines = null; candidate = null; hasLearned = false; learned = learnedCur = 0; nextScan = 0;
+        }
+        if (scanLines == null && engine.Lines != null && !engine.Approx)
+        {
+            scanLines = engine.Lines.Where(l => l.Text != "").Select(l => l.T).ToList();
+            if (Memory.TryGetValue(MemKey, out var m)) { learned = learnedCur = m; hasLearned = true; GD.Print($"sync: remembered offset {m:+0.00;-0.00}"); }
+        }
+        if (scanLines == null || Time.GetTicksMsec() < nextScan) return; nextScan = Time.GetTicksMsec() + 5000;
+        if (Scan() is not { } r) return;
+        double cur = hasLearned ? learned : 0; bool sure = r.z >= 3.5 && r.best >= 0.45 && r.best - r.second >= 0.10 && r.best - r.At(cur) >= 0.12;
+        if (!sure) { candidate = null; return; }
+        if (candidate != null && Math.Abs(candidate.Value - r.off) <= 0.1)
+        {
+            learned = r.off; hasLearned = true; candidate = null; Memory[MemKey] = Math.Round(learned, 2); GD.Print($"sync: offset {learned:+0.00;-0.00} (z {r.z:F1})");
+            try { System.IO.File.WriteAllText(Mp, System.Text.Json.JsonSerializer.Serialize(Memory)); } catch { }
+        }
+        else candidate = r.off;
+    }
+    (double off, double best, double z, double second, double mean, int lines, Func<double, double> At)? Scan()
+    {
+        if (scanLines == null || onsets.Count < 30) return null;
+        var all = onsets.OrderBy(x => x).ToList(); double last = all[^1] - 2.5; var starts = all.Where((o, k) => k == 0 || o - all[k - 1] >= 0.3).ToArray();
+        bool Near(double t) { int k = all.BinarySearch(t); if (k < 0) k = ~k; return k < all.Count && all[k] - t < 3 || k > 0 && t - all[k - 1] < 3; }
+        var lines = scanLines.Where(t => t < last && Near(t)).ToArray(); if (lines.Length < 12) return null;
+        double At(double off)
+        {
+            double s = 0; foreach (var t in lines) { double x = t + off; int k = Array.BinarySearch(starts, x); if (k < 0) k = ~k; double d = 9; if (k < starts.Length) d = starts[k] - x; if (k > 0) d = Math.Min(d, x - starts[k - 1]); d /= 0.12; s += Math.Exp(-d * d / 2); }
+            return s / lines.Length;
+        }
+        var sc = Enumerable.Range(-40, 81).Select(i => (off: i * 0.05, v: At(i * 0.05))).ToArray(); double mean = sc.Average(x => x.v), sd = Math.Sqrt(sc.Average(x => (x.v - mean) * (x.v - mean))); var b = sc.MaxBy(x => x.v);
+        return (b.off, b.v, (b.v - mean) / Math.Max(sd, 1e-6), sc.Where(x => Math.Abs(x.off - b.off) >= 0.25).Max(x => x.v), mean, lines.Length, At);
+    }
+    void Report()
+    {
+        if (Scan() is not { } r) return;
+        if (System.IO.File.Exists(Dp) && new System.IO.FileInfo(Dp).Length > 64 * 1024) System.IO.File.Delete(Dp);
+        System.IO.File.AppendAllText(Dp, FormattableString.Invariant($"{DateTime.Now:dd.MM HH:mm}\t{scanKey}\tстрок {r.lines}\tвсплесков {onsets.Count}\tзадержка {onsetAge / onsets.Count:F0} мс\tголос позже текста на {r.off:+0.00;-0.00;0.00} с\tz={r.z:F1}\tсовпадение {r.best:F2}, второй пик {r.second:F2}, при нуле {r.At(0):F2}\tпоправка {(hasLearned ? learned.ToString("+0.00;-0.00;0.00", System.Globalization.CultureInfo.InvariantCulture) : "нет")}\n"));
+    }
     static readonly string Dp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "sync.txt");
-    double textLead = 1.0, settingsAt; static readonly string Sp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "settings.json");
+    double textLead, settingsAt, beatAt; static readonly string Sp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "settings.json");
     void LoadSettings()
     {
         try
         {
-            if (!System.IO.File.Exists(Sp)) System.IO.File.WriteAllText(Sp, "{\n  \"lyrics_offset_sec\": 1.0,\n  \"line_size\": 0.042,\n  \"line_position\": 0.70\n}\n");
+            if (!System.IO.File.Exists(Sp)) System.IO.File.WriteAllText(Sp, "{\n  \"style\": \"auto\",\n  \"lyrics_offset_sec\": 0.0,\n  \"line_size\": 0.042,\n  \"line_position\": 0.70\n}\n");
             var d = Json.ParseString(System.IO.File.ReadAllText(Sp)).AsGodotDictionary();
             if (d.ContainsKey("lyrics_offset_sec")) textLead = d["lyrics_offset_sec"].AsDouble();
             ExtraSettings(d);
             testWx = d.ContainsKey("weather_test") ? (int)d["weather_test"].AsDouble() : -1;
             if (d.ContainsKey("weather_effects")) precip.Enabled = d["weather_effects"].AsBool();
-            if (d.ContainsKey("seek_bar")) progress.Show = d["seek_bar"].AsBool();
+            if (d.ContainsKey("seek_bar")) dock.ShowBar = d["seek_bar"].AsBool();
             clockDuringSong = d.ContainsKey("clock_during_song") && d["clock_during_song"].AsBool();
             if (d.ContainsKey("clock")) clock.Show = d["clock"].AsBool();
             if (d.ContainsKey("line_size")) PosterLayer.SubSize = (float)d["line_size"].AsDouble();
             if (d.ContainsKey("line_position")) PosterLayer.SubY = (float)d["line_position"].AsDouble();
         } catch { }
     }
-    void ApplyStyle() { if (clock != null) clock.Dark = style == "book"; foreach (var kv in styles) { bool on = kv.Key == style; kv.Value.Visible = on; kv.Value.SetProcess(on); } GD.Print("стиль: " + style); }
+    void ApplyStyle() { if (dock != null) { clock.Dark = style == "book"; dock.OverLight = style is "book" or "duo"; } GD.Print("стиль: " + style); }
+    // modes replace each other with a short cross-fade
+    void FadeStyles(float dt)
+    {
+        foreach (var kv in styles) { float a = kv.Value.Modulate.A, to = kv.Key == style && !intro.On && !noMusic ? 1 : 0; if (a == to && kv.Value.Visible == (to > 0)) continue; a = Mathf.MoveToward(a, to, dt * 2.6f); kv.Value.Modulate = new Color(1, 1, 1, a); bool vis = a > 0.001f; if (kv.Value.Visible != vis) { kv.Value.Visible = vis; kv.Value.SetProcess(vis); } }
+    }
     bool noMusic, idleApplied;
     // без музыки: цвета меняются по времени суток
     void IdlePalette()
@@ -78,7 +122,7 @@ public partial class Main : Control
         double k = Math.Clamp((h - at[i]) / (at[i + 1] - at[i]), 0, 1); int j = Math.Min(4, i + 1); if (i == 4) j = 0;
         tintTarget = tints[i].Lerp(tints[j], (float)k); neonTarget = neons[i].Lerp(neons[j], (float)k);
     }
-    bool gamePaused; int lastCoverVer = -1; double trimAt;
+    bool gamePaused; int lastCoverVer = -1; double trimAt = 8000;
     ImageTexture curTex, prevTex;
     float prevMix, bass, beat, bassSm, tm;
     Color tint = new(0.35f, 0.3f, 0.5f), neon = new(0.7f, 0.5f, 1f);
@@ -98,12 +142,13 @@ public partial class Main : Control
         bg.Material = mat; AddChild(bg);
         poster = new PosterLayer();
         styles["poster"] = poster; styles["duo"] = new DuoLayer(); styles["stack"] = new StackLayer(); styles["book"] = new BookLayer(); styles["chat"] = new ChatLayer(); styles["spotify"] = new SpotifyLayer();
-        foreach (var s in styles.Values) { s.Engine = engine; s.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(s); }
+        styles["neon"] = new NeonLayer(); styles["karaoke"] = new KaraokeLayer(); styles["vinyl"] = new VinylLayer(); styles["terminal"] = new TerminalLayer(); styles["pulse"] = new PulseLayer();
+        foreach (var s in styles.Values) { s.Engine = engine; s.SetAnchorsPreset(LayoutPreset.FullRect); s.Modulate = new Color(1, 1, 1, 0); AddChild(s); s.Visible = false; s.SetProcess(false); }
         ApplyStyle();
         precip = new PrecipLayer(); precip.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(precip);
         clock = new ClockLayer(); clock.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(clock);
-        progress = new ProgressLayer(); progress.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(progress);
-        buttons = new ButtonsLayer(); buttons.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(buttons);
+        intro = new IntroLayer(); intro.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(intro);
+        dock = new DockLayer { OnButton = DockButton }; dock.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(dock);
         info = new Label { Position = new Vector2(40, 40), Text = "" }; info.AddThemeFontSizeOverride("font_size", 22);
         info.Visible = Array.IndexOf(args, "--debug") >= 0; AddChild(info);
         if (!demo) udp.Bind(47800, "127.0.0.1"); else DemoSetup(args);
@@ -116,7 +161,7 @@ public partial class Main : Control
         // средний цвет и яркий цвет для неона
         AnalyzeCover(img);
         img.GenerateMipmaps();
-        prevTex = curTex; curTex = ImageTexture.CreateFromImage(img); foreach (var s in styles.Values) s.Cover = curTex;
+        prevTex = curTex; curTex = ImageTexture.CreateFromImage(img); foreach (var s in styles.Values) s.Cover = curTex; dock.Cover = intro.Cover = curTex;
         mat.SetShaderParameter("cover_prev", prevTex ?? curTex);
         mat.SetShaderParameter("cover", curTex);
         mat.SetShaderParameter("has_cover", true);
@@ -127,21 +172,19 @@ public partial class Main : Control
     {
         while (udp.GetAvailablePacketCount() > 0)
         {
-            var v = Json.ParseString(udp.GetPacket().GetStringFromUtf8()).AsGodotDictionary(); ExtraPacket(v);
+            var v = Json.ParseString(udp.GetPacket().GetStringFromUtf8()).AsGodotDictionary(); if (v.ContainsKey("au")) { AudioPacket(v); continue; }
+            ExtraPacket(v);
             if (v.ContainsKey("ctl")) { ApplyGame(v["game"].AsBool()); continue; }   // instant pause/resume from the bridge's fast watcher
             ApplyGame(v.ContainsKey("game") && v["game"].AsBool());
-            if (v.ContainsKey("btnAt")) { buttons.BtnAt = (long)v["btnAt"].AsDouble(); buttons.Btn = (int)v["btn"].AsDouble(); }
-            if (v.ContainsKey("drag")) progress.Drag = (float)v["drag"].AsDouble();
-            buttons.Playing = v.ContainsKey("playing") && v["playing"].AsBool(); progress.Playing = buttons.Playing;
-            if (v.ContainsKey("wxT")) { clock.Temp = v["wxT"].AsDouble(); clock.Code = (int)v["wxC"].AsDouble(); if (v.ContainsKey("wxN")) clock.City = v["wxN"].AsString().ToUpperInvariant(); precip.Code = testWx >= 0 ? testWx : clock.Code; }
-            if (v.ContainsKey("bass")) bass = (float)v["bass"].AsDouble();
+            dock.Playing = v.ContainsKey("playing") && v["playing"].AsBool();
+            if (v.ContainsKey("wxT")) { clock.Temp = v["wxT"].AsDouble(); clock.Code = (int)v["wxC"].AsDouble(); if (v.ContainsKey("wxN")) clock.City = v["wxN"].AsString(); precip.Code = testWx >= 0 ? testWx : clock.Code; }
             if (!v.ContainsKey("has") || !v["has"].AsBool()) { info.Text = "нет музыки"; noMusic = true; if (engine.Lines != null) engine.Load(""); lastLyrVer = -1; continue; }
             noMusic = false;
             curArtist = v["artist"].AsString(); curTitle = v["title"].AsString(); songKey = curArtist + "|" + curTitle;
             foreach (var s in styles.Values) { s.SongKey = songKey; s.Artist = curArtist; s.Title = curTitle; }
-            posS = v["pos"].AsDouble(); posAtMs = v["posAt"].AsDouble(); endS = v["end"].AsDouble(); playing = v["playing"].AsBool(); foreach (var s in styles.Values) s.OnsetMs = (long)v["onset"].AsDouble();
-            int lv = (int)v["lyrVer"].AsDouble();
-            if (lv != lastLyrVer) { lastLyrVer = lv; engine.Load(v["lyr"].AsString()); GD.Print("текст: " + (engine.Lines != null ? engine.Lines.Count + " строк" : "нет")); OnLyricsLoaded(); }
+            posS = v["pos"].AsDouble(); posAtMs = v["posAt"].AsDouble(); endS = v["end"].AsDouble(); playing = v["playing"].AsBool();
+            lyrDone = v["lyrDone"].AsBool(); int lv = (int)v["lyrVer"].AsDouble();
+            if (lv != lastLyrVer) { lastLyrVer = lv; engine.Load(v["lyr"].AsString()); GD.Print("текст: " + (engine.Lines != null ? engine.Lines.Count + " строк" : "нет")); }
             info.Text = $"{v["artist"].AsString()} — {v["title"].AsString()}  {(int)v["pos"].AsDouble()}/{(int)v["end"].AsDouble()}  bass {bass:F2}";
             int cv = (int)v["coverVer"].AsDouble();
             if (cv != lastCoverVer)
@@ -163,6 +206,7 @@ public partial class Main : Control
         Pointer.Update(DisplayServer.ScreenGetPosition(DisplayServer.GetPrimaryScreen()));
         if (demo) DemoTick();
         Receive(); ExtraFps();
+        if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + (gamePaused ? 60000.0 : 10000.0); GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }   // also while paused: that is when a game needs the memory
         if (gamePaused) return;
         float dt = (float)delta; tm += dt;
         { float ta = (playing && !noMusic && !clockDuringSong) ? 0f : 1f; clockA += (ta - clockA) * Math.Min(1f, dt * 3f); clock.Modulate = new Color(1, 1, 1, clockA); }
@@ -170,16 +214,15 @@ public partial class Main : Control
         else if (idleApplied) { mat.SetShaderParameter("has_cover", curTex != null); idleApplied = false; }
         double nowU = Time.GetUnixTimeFromSystem() * 1000, cp = playing ? posS + Math.Max(0, nowU - posAtMs) / 1000.0 : posS; if (endS > 0) cp = Math.Min(cp, endS);
         if (!demo && Time.GetTicksMsec() > settingsAt) { settingsAt = Time.GetTicksMsec() + 2000; LoadSettings(); }
-        double rawCp = cp; progress.Cur = cp; progress.End = endS;
-        cp += autoLead ?? textLead;   // позиция от плеера отстаёт от звука
+        dock.Cur = cp; dock.End = endS;
+        learnedCur = Mathf.MoveToward(learnedCur, learned, dt * 0.25f); cp += hasLearned ? -learnedCur : textLead;   // общий сдвиг из настроек: больше нуля — текст раньше
         double nudge = songOffsets.TryGetValue(songKey, out var nv) ? nv : 0;
-        engine.Onsets = onsets; engine.Lead = autoLead ?? textLead; engine.Nudge = nudge; cp -= nudge;
-        engine.Update(cp); Diag(rawCp, nowU);
+        cp -= nudge; dock.Offset = nudge; engine.Update(cp); FeedLayers(dt);
         tone += ((engine.Lines != null && style == "poster" ? 1f : 0f) - tone) * Math.Min(1f, dt * 2f);
         foreach (var s in styles.Values) { s.Neon = neon; s.Beat = beat; }
         mat.SetShaderParameter("poster_tone", tone);
         bassSm += (bass - bassSm) * Mathf.Min(1f, dt * 12f);
-        if (bass - bassSm > 0.18f) beat = 1f;
+        if (bass - bassSm > 0.18f && Time.GetTicksMsec() > beatAt) { beat = 1f; beatAt = Time.GetTicksMsec() + 280; }   // не чаще 3–4 раз в секунду, чтобы неон не мерцал
         beat = Mathf.Max(0f, beat - dt * 3f);
         prevMix = Mathf.Max(0f, prevMix - dt / 2.2f); ExtraProcess(dt);
         float k = Mathf.Min(1f, dt * 2f);
@@ -190,7 +233,6 @@ public partial class Main : Control
         mat.SetShaderParameter("mix_prev", prevMix);
         mat.SetShaderParameter("tint", new Vector3(tint.R, tint.G, tint.B));
         mat.SetShaderParameter("neon", new Vector3(neon.R, neon.G, neon.B));
-        if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + 10000; GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }
     }
 }
 

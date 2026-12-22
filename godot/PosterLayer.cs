@@ -15,9 +15,7 @@ public partial class PosterLayer : StyleBase
     public override void _Ready()
     {
         base._Ready();
-        var f = new SystemFont { FontNames = new[] { "Segoe UI Variable Display", "Segoe UI", "Arial" }, FontWeight = 800, Antialiasing = TextServer.FontAntialiasing.Gray };
-        f.Fallbacks = new Godot.Collections.Array<Font> { new SystemFont { FontNames = new[] { "Segoe UI Emoji" } } };
-        font = f; MouseFilter = MouseFilterEnum.Ignore;
+        font = Ui.F(800, "Segoe UI Variable Display", "Segoe UI", "Arial"); MouseFilter = MouseFilterEnum.Ignore;
     }
 
     static List<Chunk> Cut(List<LWord> w)

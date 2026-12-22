@@ -8,12 +8,7 @@ public abstract partial class StyleBase : Control
 {
     public LyricsEngine Engine = null!; public string SongKey = ""; public Color Neon = Colors.White; public float Beat; public long OnsetMs;
     public bool Mono; public Texture2D? Cover; public string Artist = "", Title = "";
-    protected static SystemFont MakeFont(int weight, params string[] names)
-    {
-        var f = new SystemFont { FontNames = names, FontWeight = weight, Antialiasing = TextServer.FontAntialiasing.Gray };
-        f.Fallbacks = new Godot.Collections.Array<Font> { new SystemFont { FontNames = new[] { "Segoe UI Emoji" } } };
-        return f;
-    }
+    protected static SystemFont MakeFont(int weight, params string[] names) => Ui.F(weight, names);
     protected float Tw(Font f, string t, float px) => f.GetStringSize(t, HorizontalAlignment.Left, -1, (int)MathF.Max(4, px)).X;
     protected void T(Font f, string t, float px, Vector2 p, Color c) => DrawString(f, p, t, HorizontalAlignment.Left, -1, (int)MathF.Max(4, px), c);
     protected void TS(Font f, string t, float px, Vector2 p, Color c, float sh) { T(f, t, px, p + new Vector2(0, sh), new Color(0, 0, 0, 0.45f * c.A)); T(f, t, px, p, c); }
@@ -214,7 +209,7 @@ public partial class ChatLayer : StyleBase
         if (Engine?.Lines == null) return;
         double now = Time.GetTicksMsec(); float W = Size.X, H = Size.Y; float dt = (float)Math.Min(60, now - (lastT == 0 ? now : lastT)); lastT = now;
         if (SongKey != song) { song = SongKey; bubbles.Clear(); typing = null; }
-        float F = MathF.Round(H * 0.031f), padX = F * 0.72f, padY = F * 0.5f, lh = F * 1.28f, rad = F * 1.05f, colW = Math.Min(W * 0.46f, H * 0.95f), CX = W * 0.5f, maxTW = colW * 0.72f, bottom = H * 0.74f, topLimit = H * 0.22f;
+        float F = MathF.Round(H * 0.037f), padX = F * 0.72f, padY = F * 0.5f, lh = F * 1.28f, rad = F * 1.05f, colW = Math.Min(W * 0.54f, H * 1.1f), CX = W * 0.5f, maxTW = colW * 0.72f, bottom = H * 0.77f, topLimit = H * 0.22f;
         float ease = 1 - MathF.Exp(-dt / 70); int idx = Engine.Idx; var (all, upto, started, _) = Tick();
         var items = new List<Bub>(); int first = Math.Max(0, idx - 5);
         for (int i = first; i <= idx && i < Engine.Lines.Count; i++)
@@ -230,7 +225,7 @@ public partial class ChatLayer : StyleBase
         if (!isTyping) typing = null; if (typing != null) items.Add(typing);
         float yb = bottom;
         for (int n = items.Count - 1; n >= 0; n--) { var b = items[n]; b.H = b.Rows * lh + padY * 2; b.Ty = yb - b.H; yb = b.Ty - F * (n > 0 && items[n - 1].Side == b.Side ? 0.28f : 0.6f); b.Y ??= b.Ty + F * 0.6f; b.Y += (b.Ty - b.Y.Value) * ease; }
-        float hy = H * 0.13f, hr = H * 0.034f; DrawCircle(new Vector2(CX, hy), hr, Neon);
+        float hy = H * 0.13f, hr = H * 0.034f; DrawCircle(new Vector2(CX, hy), hr * 1.08f, new Color(1, 1, 1, 0.25f), true, -1, true); Ui.Disc(this, Cover, new Vector2(CX, hy), hr, 0, 1);
         string who = (Artist != "" ? Artist : Title).Trim() + "  ›"; T(small, who, F * 0.55f, new Vector2(CX - Tw(small, who, F * 0.55f) / 2, hy + hr + F * 0.85f), new Color(0.92f, 0.92f, 0.95f, 0.85f));
         T(small, Title.Trim(), F * 0.45f, new Vector2(CX - Tw(small, Title.Trim(), F * 0.45f) / 2, hy + hr + F * 1.55f), new Color(0.78f, 0.78f, 0.82f, 0.55f));
         float[] rankA = { 1, 0.92f, 0.78f, 0.6f, 0.42f, 0.25f, 0.12f };
@@ -288,7 +283,7 @@ public partial class SpotifyLayer : StyleBase
             if (y + l.H < -fs || y > H + fs) continue;
             bool cur = i == Engine.Idx && started; float d = i - Engine.Idx;
             float a = cur ? 1f : d < 0 ? Math.Max(0.16f, 0.42f + d * 0.07f) : Math.Max(0.14f, 0.48f - d * 0.08f);
-            float edge = Math.Clamp((y - H * 0.17f) / (H * 0.1f), 0, 1) * Math.Clamp((H * 0.86f - (y + l.H)) / (H * 0.1f), 0, 1); a *= edge; if (a < 0.02f) continue;
+            float edge = Math.Clamp((y - H * 0.17f) / (H * 0.1f), 0, 1) * Math.Clamp((H * 0.82f - (y + l.H)) / (H * 0.08f), 0, 1); a *= edge; if (a < 0.02f) continue;
             float sc = cur ? 1f : 0.9f;
             DrawSetTransformMatrix(new Transform2D(0, new Vector2(sc, sc), 0, new Vector2(x0, y)));
             for (int k = 0; k < l.Words.Count; k++)

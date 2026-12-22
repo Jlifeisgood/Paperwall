@@ -15,7 +15,7 @@ static class Lyrics
     public record Line(double t, string text);
     record Cand(int id, string track, string artist, double duration, string? synced, string? plain, bool instrumental);
 
-    static string CachePath(string key) => Path.Combine(Dir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes("v4|" + key)))[..16] + ".json");
+    static string CachePath(string key) => Path.Combine(Dir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes("v5|" + key)))[..16] + ".json");
 
     static double Score(Cand r, string tn, string tn2, string an, bool cyr, double endSec)
     {
@@ -67,6 +67,41 @@ static class Lyrics
         double t0 = endSec * 0.07, t1 = endSec * 0.96, tot = lines.Sum(l => l.Length + 8.0), acc = 0; var o = new List<Line>();
         foreach (var l in lines) { o.Add(new Line(t0 + (t1 - t0) * acc / tot, l)); acc += l.Length + 8; }
         return o;
+    }
+
+    // One song usually has several synced versions in LRCLIB, and their timings differ by up to 1-2 s. The version most others agree with is taken,
+    // and every line gets the median time of the agreeing versions. The first item is the version chosen by title/artist/length: it wins ties.
+    static (long id, List<Line>? lines, string note) Agree(List<(int id, List<Line> l)> v)
+    {
+        var u = new List<(int id, List<Line> l, string[] n)>();   // copies of the same file count once
+        foreach (var (id, l) in v) if (l.Count(x => x.text != "") >= 6 && !u.Any(x => x.l.Count == l.Count && x.l.Zip(l).All(p => Math.Abs(p.First.t - p.Second.t) < 0.02))) u.Add((id, l, l.Select(x => Norm(x.text)).ToArray()));
+        if (u.Count < 2) return (0, null, "");
+        // shift of every version against every other one, by lines with the same text
+        double?[,] d = new double?[u.Count, u.Count]; var pairs = new List<(int, int)>[u.Count, u.Count];
+        for (int a = 0; a < u.Count; a++) for (int b = 0; b < u.Count; b++)
+        {
+            if (a == b) { d[a, b] = 0; continue; }
+            var m = pairs[a, b] = Match(u[a].n, u[b].n); if (m.Count < 6) continue; var df = m.Select(p => u[b].l[p.Item2].t - u[a].l[p.Item1].t).OrderBy(x => x).ToList(); double med = df[df.Count / 2];
+            if (df.Count(x => Math.Abs(x - med) < 0.8) >= df.Count * 0.7) d[a, b] = med;
+        }
+        int best = 0, bestN = 0; for (int a = 0; a < u.Count; a++) { int n = Enumerable.Range(0, u.Count).Count(b => d[a, b] is double x && Math.Abs(x) <= 0.2); if (n > bestN) { bestN = n; best = a; } }
+        if (bestN < 2) return (0, null, $", версий {u.Count}, согласия нет");
+        var res = u[best].l.ToList(); int moved = 0;
+        for (int i = 0; i < res.Count; i++)
+        {
+            if (res[i].text == "") continue; var ts = new List<double> { res[i].t };
+            for (int b = 0; b < u.Count; b++) if (b != best && d[best, b] is double x && Math.Abs(x) <= 0.2) foreach (var (p, q) in pairs[best, b]) if (p == i && Math.Abs(u[b].l[q].t - res[i].t) < 1.2) ts.Add(u[b].l[q].t);
+            if (ts.Count < 3) continue; ts.Sort(); double t = ts.Count % 2 == 1 ? ts[ts.Count / 2] : (ts[ts.Count / 2] + ts[ts.Count / 2 - 1]) / 2;
+            if (Math.Abs(t - res[i].t) > 0.1) moved++; if ((i == 0 || t > res[i - 1].t) && (i + 1 >= res.Count || t < res[i + 1].t)) res[i] = res[i] with { t = Math.Round(t, 2) };
+        }
+        return (u[best].id, res, $", версий {u.Count}, согласны {bestN}, взята {u[best].id}{(best == 0 ? "" : $" (сдвиг к первой {d[0, best]:+0.00;-0.00} с)")}, уточнено строк {moved}");
+    }
+    // longest common subsequence of equal lines
+    static List<(int, int)> Match(string[] a, string[] b)
+    {
+        var L = new int[a.Length + 1, b.Length + 1]; for (int i = a.Length - 1; i >= 0; i--) for (int j = b.Length - 1; j >= 0; j--) L[i, j] = a[i] != "" && a[i] == b[j] ? L[i + 1, j + 1] + 1 : Math.Max(L[i + 1, j], L[i, j + 1]);
+        var r = new List<(int, int)>(); for (int i = 0, j = 0; i < a.Length && j < b.Length;) if (a[i] != "" && a[i] == b[j] && L[i, j] == L[i + 1, j + 1] + 1) r.Add((i++, j++)); else if (L[i + 1, j] >= L[i, j + 1]) i++; else j++;
+        return r;
     }
 
     // Возвращает путь к файлу с текстом либо "" (нет текста). null — база не ответила (повторить позже).
@@ -129,17 +164,16 @@ static class Lyrics
             why = $"{best.artist} — {best.track} (id {best.id}, оценка {bs:F1}, {(approx ? "без таймингов" : "синхронный")}, кандидатов {list.Count})";
         }
         else why = $"подходящего нет (кандидатов {list.Count}, лучший {bs:F1})";
+        long ver = best?.id ?? 0;
+        if (lines != null && best != null && !approx)
+        {
+            var rivals = list.Values.Where(r => r.synced != null && (end <= 0 || r.duration <= 0 || Math.Abs(r.duration - end) <= 4)).Select(r => (r, sc: Score(r, tn, Norm(clean2), an, cyr, end)))
+                .Where(x => x.r.id == best.id || x.sc >= Math.Max(4.5, bs - 3)).OrderByDescending(x => x.r.id == best.id ? 99 : x.sc).Take(24).Select(x => (x.r.id, l: ParseLrc(x.r.synced!)!)).Where(x => x.l != null).ToList();
+            var (id, l, note) = Agree(rivals); if (l != null) { lines = l; ver = id; why += note; }
+        }
         Log("текст: " + why);
-        // other synced versions of the same song: the wallpaper compares them with the real vocals and may switch to a better one
-        var alts = new List<object>();
-        if (lines != null && best != null)
-            foreach (var (r, sc) in list.Values.Where(r => r.id != best.id && r.synced != null && (end <= 0 || r.duration <= 0 || Math.Abs(r.duration - end) <= 4))
-                         .Select(r => (r, Score(r, tn, Norm(clean2), an, cyr, end))).Where(x => x.Item2 >= Math.Max(4.5, bs - 3)).OrderByDescending(x => x.Item2).Take(3))
-            {
-                var al = ParseLrc(r.synced!); if (al != null && al.Count > 3) alts.Add(new { src = $"{r.artist} — {r.track} (id {r.id}, {sc:F1})", lines = al.Select(l => new { t = l.t, text = l.text }) });
-            }
-        if (alts.Count > 0) Log($"lyrics: {alts.Count} alternative version(s) kept for verification");
-        File.WriteAllText(cp, JsonSerializer.Serialize(new { key, approx, src = why, lines = (lines ?? new()).Select(l => new { t = l.t, text = l.text }), alts }));
+        if (lines == null && failed > 0) return null;   // part of the requests failed: ask again later instead of remembering "no lyrics"
+        File.WriteAllText(cp, JsonSerializer.Serialize(new { key, approx, src = why, ver, lines = (lines ?? new()).Select(l => new { t = l.t, text = l.text }) }));
         return lines == null ? "" : cp;
     }
 }

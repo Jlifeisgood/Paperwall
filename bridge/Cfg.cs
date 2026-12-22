@@ -25,6 +25,18 @@ static class Cfg
         return new JsonObject();
     }
     public static void Save(JsonObject n) { Directory.CreateDirectory(Dir); File.WriteAllText(FilePath, n.ToJsonString(Opt)); }
-    public static void Migrate() { try { if (!File.Exists(FilePath) && File.Exists(OldPath)) Save(Load()); } catch { } }
+    public static void Migrate()
+    {
+        try
+        {
+            if (!File.Exists(FilePath) && File.Exists(OldPath)) Save(Load());
+            var n = Load(); if (n.Count == 0 && File.Exists(FilePath)) return;   // unreadable file: do not overwrite it
+            if (n["settings_version"] != null) return;
+            // up to 0.3.8 a +1 s offset was written automatically; it came from a faulty measurement
+            if (n["lyrics_offset_sec"] == null || n["lyrics_offset_sec"]!.GetValue<double>() == 1.0) n["lyrics_offset_sec"] = 0.0;
+            n["style"] ??= "auto"; n["settings_version"] = 2; Save(n);
+        }
+        catch { }
+    }
     public static void Set(string key, JsonNode? v) { var n = Load(); n[key] = v; Save(n); }
 }

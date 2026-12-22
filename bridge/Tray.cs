@@ -2,13 +2,11 @@
 using System.Drawing.Drawing2D;
 using System.Text.Json.Nodes;
 using System.Windows.Forms;
-using Microsoft.Win32;
 
 // Tray icon: wallpaper on/off, lyric style, language, autostart, exit. The menu is rebuilt when the language changes.
 static class Tray
 {
-    public static readonly string[] StyleIds = { "auto", "spotify", "poster", "duo", "stack", "book", "chat" };
-    const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", RunName = "Pepel-wallpaper", RunNameOld = "Пепел-обои";
+    public static readonly string[] StyleIds = { "auto", "spotify", "poster", "duo", "stack", "book", "chat", "neon", "karaoke", "vinyl", "terminal", "pulse" };
 
     static string GetStyle() => Cfg.Load()["style"]?.GetValue<string>() ?? "auto";
     static void SetStyle(string s) { Cfg.Set("style", s); Program.Log("lyric style: " + s); }
@@ -23,7 +21,7 @@ static class Tray
         catch (Exception e) { Program.Log("artist style: error " + e.Message); }
     }
     // manual per-song correction on top of the automatic one: song_offsets["artist|title"] (seconds, positive = lyrics later)
-    static void Nudge(double d)
+    public static void Nudge(double d)
     {
         var key = Program.CurrentArtist + "|" + Program.CurrentTitle; if (key == "|") return;
         try
@@ -33,26 +31,13 @@ static class Tray
         }
         catch (Exception e) { Program.Log("offset: error " + e.Message); }
     }
-    static bool AutoStartOn() { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue(RunName) != null || k?.GetValue(RunNameOld) != null; }
     static void SetAutoStart(bool on)
     {
-        const string Approved = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-        using var k = Registry.CurrentUser.OpenSubKey(RunKey, true)!; using var a = Registry.CurrentUser.CreateSubKey(Approved);
-        k.DeleteValue(RunNameOld, false);
-        if (on && Program.RunArgs.Length == 3)
-        {
-            var cmd = $"\"{Environment.ProcessPath}\"";
-            k.SetValue(RunName, cmd + (Program.RunArgs[1].EndsWith("Paperwall-Wallpaper.exe", StringComparison.OrdinalIgnoreCase) ? "" : $" --run \"{Program.RunArgs[1]}\" \"{Program.RunArgs[2]}\""));
-            a.SetValue(RunName, new byte[] { 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, RegistryValueKind.Binary);   // Windows 11 only runs entries it has an "enabled" record for
-            RunSchtasks($"/Create /TN \"Paperwall\" /TR \"\\\"{Environment.ProcessPath}\\\"\" /SC ONLOGON /DELAY 0000:10 /F");   // second, more reliable trigger; a mutex keeps a single instance
-            Program.Log("autostart on");
-        }
-        else { k.DeleteValue(RunName, false); a.DeleteValue(RunName, false); RunSchtasks("/Delete /TN \"Paperwall\" /F"); Program.Log("autostart off"); }
+        if (!on || Program.RunArgs.Length != 3) { Autostart.Disable(); return; }
+        bool installed = Program.RunArgs[1].EndsWith("Paperwall-Wallpaper.exe", StringComparison.OrdinalIgnoreCase);
+        Autostart.Enable(installed ? "" : $"--run \"{Program.RunArgs[1]}\" \"{Program.RunArgs[2]}\"");
     }
-    static void RunSchtasks(string args)
-    {
-        try { using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", args) { CreateNoWindow = true, UseShellExecute = false }); p?.WaitForExit(8000); } catch (Exception e) { Program.Log("schtasks: " + e.Message); }
-    }    static Icon MakeIcon()
+    static Icon MakeIcon()
     {
         using var bm = new Bitmap(32, 32); using var g = Graphics.FromImage(bm); g.SmoothingMode = SmoothingMode.AntiAlias;
         using var br = new LinearGradientBrush(new Rectangle(0, 0, 32, 32), Color.FromArgb(255, 200, 120), Color.FromArgb(150, 70, 200), 60f);
@@ -92,7 +77,7 @@ static class Tray
         var la = new ToolStripMenuItem(Loc.Tr("language_auto")) { Checked = saved == "auto" }; la.Click += (_, _) => SetLanguage("auto"); lang.DropDownItems.Add(la);
         foreach (var (code, native) in Loc.Languages) { var li = new ToolStripMenuItem(native) { Checked = saved == code }; li.Click += (_, _) => SetLanguage(code); lang.DropDownItems.Add(li); }
         menu.Items.Add(lang);
-        var auto = new ToolStripMenuItem(Loc.Tr("autostart")) { Checked = AutoStartOn(), CheckOnClick = true, Enabled = Program.RunArgs.Length == 3 };
+        var auto = new ToolStripMenuItem(Loc.Tr("autostart")) { Checked = Autostart.IsOn(), CheckOnClick = true, Enabled = Program.RunArgs.Length == 3 };
         auto.CheckedChanged += (_, _) => SetAutoStart(auto.Checked);
         menu.Items.Add(auto);
         menu.Items.Add(Loc.Tr("open_log"), null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", Cfg.Dir));

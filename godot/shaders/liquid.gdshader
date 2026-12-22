@@ -1,8 +1,8 @@
 shader_type canvas_item;
 // Жидкая обложка + неон по краям + виньетка + зерно. Все числа можно крутить в Main.cs / на лету.
 
-uniform sampler2D cover : source_color, filter_linear_mipmap, repeat_enable;
-uniform sampler2D cover_prev : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D cover : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D cover_prev : source_color, filter_linear_mipmap, repeat_disable;
 uniform float mix_prev = 0.0;      // 1 -> показываем старую обложку, 0 -> новую
 uniform bool has_cover = false;
 uniform vec3 tint = vec3(0.4, 0.3, 0.5);   // средний цвет обложки
@@ -13,7 +13,7 @@ uniform float tm = 0.0;
 uniform float speed = 1.0;
 uniform float blur_lod = 4.2;
 uniform float neon_width = 0.075;
-uniform float grain_amt = 0.045;
+uniform float grain_amt = 0.022;
 uniform float poster_tone = 0.0;
 uniform float cover_sat = 0.5;   // насыщенность обложки: у чёрно-белых обложек цвет не выдумываем
 uniform float drop = 0.0;        // дроп: вспышка, кольцо и лучи
@@ -26,6 +26,7 @@ vec3 layer(sampler2D t, vec2 uv, float asp, float k, float rot_speed, float scal
 	float a = tm * rot_speed * speed + k * 2.1;
 	float c = cos(a), s = sin(a);
 	p = vec2(c * p.x - s * p.y, s * p.x + c * p.y) / scale + off + 0.5;
+	p = 1.0 - abs(1.0 - mod(p, 2.0));   // mirrored tiling: no hard seams where the cover repeats
 	return textureLod(t, p, blur_lod).rgb;
 }
 
@@ -36,12 +37,17 @@ vec3 liquid(sampler2D t, vec2 uv, float asp) {
 	return (a * 0.45 + b * 0.35 + c * 0.35);
 }
 
-float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+// a hash without sin(): the sin one gave different values for the same cell corner after compiler optimisations, visible as rectangles
+float cell(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(cell(i), cell(i + vec2(1, 0)), f.x), mix(cell(i + vec2(0, 1)), cell(i + vec2(1, 1)), f.x), f.y); }
 float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * vnoise(p); p *= 2.0; a *= 0.5; } return v; }
 
 void fragment() {
 	vec2 uv = (UV - 0.5) * (1.0 - 0.05 * drop) + 0.5;
 	float asp = 1.7778;
+	vec2 raw = uv;
+	// slow folds, like paint in water
+	uv += 0.030 * vec2(sin(uv.y * 5.3 + tm * 0.21), cos(uv.x * 4.7 - tm * 0.17)) + 0.016 * vec2(sin(uv.y * 11.0 - tm * 0.31 + uv.x * 3.0), cos(uv.x * 9.0 + tm * 0.27));
 	vec3 base = vec3(tint.r * 0.25, tint.g * 0.2, tint.b * 0.3 + 0.04 * smoothstep(0.06, 0.3, cover_sat));
 	// цветные пятна
 	for (int i = 0; i < 3; i++) {
@@ -65,6 +71,7 @@ void fragment() {
 		float g = dot(col, vec3(0.299, 0.587, 0.114));
 		col = mix(vec3(g), col, mix(1.0, 1.7, smoothstep(0.06, 0.3, cover_sat)));
 	}
+	uv = raw;
 	// светящиеся точки, поднимаются вверх, ярче на басу
 	for (int i = 0; i < 6; i++) {
 		float fi = float(i);
@@ -83,34 +90,22 @@ void fragment() {
 	col *= mix(0.5, 1.0, smoothstep(0.06, 0.3, cover_sat));
 	// виньетка
 	float v = smoothstep(0.2, 0.9, length((uv - 0.5) * vec2(asp * 0.8, 1.0)));
-	col *= mix(0.7, 0.3, v);
+	col *= mix(0.80, 0.34, v);
 	// низ экрана (панель задач) спокойнее
 	col *= 1.0 - 0.5 * smoothstep(0.78, 1.0, uv.y) * clamp(taskbar / 0.043, 0.0, 1.0);
 
-	// неон по краям (рамка над панелью задач)
+	// light along the edges: soft aurora instead of a solid frame, stronger at the bottom, breathing with the bass
 	float bottom = 1.0 - taskbar;
-	float k = clamp(0.32 + bass * 0.55 + beat * 0.25, 0.0, 1.0);
-	float dx = min(uv.x, 1.0 - uv.x) * asp;       // расстояние до левого/правого края в единицах высоты
-	float dy = min(uv.y, bottom - uv.y);
-	float d = min(dx, dy);
-	float w = neon_width;
-	float e = clamp(1.0 - d / w, 0.0, 1.0);
-	float glow = (0.75 * e * e + 0.18 * e) * k;
+	float k = clamp(0.20 + bass * 0.55 + beat * 0.22, 0.0, 1.0);
+	vec2 half_box = vec2(asp, bottom) * 0.5;
+	vec2 qb = abs(vec2(uv.x * asp, uv.y) - half_box) - half_box + 0.10;
+	float dist = -(length(max(qb, 0.0)) + min(max(qb.x, qb.y), 0.0) - 0.10);      // distance to a rounded border, > 0 inside
+	float n = vnoise(vec2(uv.x * asp * 1.6 + tm * 0.10, uv.y * 1.6 - tm * 0.07)) * 0.65 + vnoise(vec2(uv.x * asp * 3.4 - tm * 0.16, uv.y * 3.4)) * 0.35;
+	float w = neon_width * (0.7 + 2.4 * n * n) * (1.0 + 0.8 * smoothstep(0.55, 1.0, uv.y));
+	float e = clamp(1.0 - max(dist, 0.0) / w, 0.0, 1.0);
+	float glow = e * e * (0.25 + 0.95 * n) * k;
 	if (uv.y > bottom) glow = 0.0;
-	// два блика бегут по рамке
-	float per = 2.0 * (asp + bottom);
-	for (int i = 0; i < 2; i++) {
-		float p = fract(tm * 0.00004 * 1000.0 * speed + float(i) * 0.5) * per;
-		vec2 sp;
-		if (p < asp) sp = vec2(p, 0.0);
-		else if (p < asp + bottom) sp = vec2(asp, p - asp);
-		else if (p < 2.0 * asp + bottom) sp = vec2(asp - (p - asp - bottom), bottom);
-		else sp = vec2(0.0, bottom - (p - 2.0 * asp - bottom));
-		vec2 q = vec2(uv.x * asp, uv.y) - sp;
-		float sz = 0.45 + bass * 0.25;
-		glow += exp(-dot(q, q) / (sz * sz * 0.08)) * (0.35 + k * 0.4) * 0.5;
-	}
-	col += neon * glow * 0.85;
+	col += mix(neon, neon.brg, 0.22 * smoothstep(0.06, 0.3, cover_sat) * n) * glow * 0.9;
 
 	if (drop > 0.001) {
 		vec2 q = (UV - 0.5) * vec2(asp, 1.0); float ang = atan(q.y, q.x), rad = length(q);

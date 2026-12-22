@@ -34,47 +34,83 @@ static class Cpu
 
 class Audio
 {
-    public static volatile float Bass, Level; public static long OnsetMs; static float vocPrev, vocFluxAvg = 0.02f, vocMax = 0.01f;
-    static float max = 0.02f;
+    public static volatile float Bass, Level; static long onsetMs, dataMs; static readonly System.Collections.Concurrent.ConcurrentQueue<long> onsets = new(); static float vocPrev, vocFluxAvg = 0.02f, vocMax = 0.01f;
+    static float max = 0.02f, dbTop = -30; public static volatile int[] Bands = new int[32];
+    // 32 logarithmic bands 45 Hz - 13 kHz, 0..99 relative to the loudest recent level
+    static void Spectrum(NAudio.Dsp.Complex[] f, int hz)
+    {
+        var r = new int[32]; float top = -90; var db = new float[32];
+        for (int i = 0; i < 32; i++)
+        {
+            double a = 45 * Math.Pow(13000 / 45.0, i / 32.0) * 1024 / hz, b = 45 * Math.Pow(13000 / 45.0, (i + 1) / 32.0) * 1024 / hz; float m = 0;
+            for (int k = Math.Max(1, (int)a); k <= Math.Max(1, (int)b); k++) m = MathF.Max(m, f[k].X * f[k].X + f[k].Y * f[k].Y);
+            db[i] = 10 * MathF.Log10(m + 1e-12f) + i * 0.75f; top = MathF.Max(top, db[i]);   // highs are naturally quieter
+        }
+        dbTop = MathF.Max(MathF.Max(dbTop - 0.02f, top), -65); for (int i = 0; i < 32; i++) r[i] = (int)(99 * Math.Clamp((db[i] - dbTop + 38) / 38, 0, 1)); Bands = r;
+    }
     static readonly float[] buf = new float[1024]; static int n;
     static NAudio.Wave.WasapiLoopbackCapture? cap;
+    static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+    // every voice onset detected since the previous call (UTC, ms)
+    public static List<long> TakeOnsets() { var l = new List<long>(); while (onsets.TryDequeue(out var o)) l.Add(o); return l; }
+    // loopback capture delivers nothing while the PC is silent: without this check the last values would stay forever
+    public static bool Silent => Now() - Interlocked.Read(ref dataMs) > 250;
     public static void Start()
     {
         cap = new NAudio.Wave.WasapiLoopbackCapture();
         int ch = cap.WaveFormat.Channels;
         cap.DataAvailable += (s, e) =>
         {
-            int step = 4 * ch;
+            int step = 4 * ch, hz = cap.WaveFormat.SampleRate; long end = Now(); Interlocked.Exchange(ref dataMs, end);
             for (int i = 0; i + step <= e.BytesRecorded; i += step)
             {
                 float m = 0; for (int c = 0; c < ch; c++) m += BitConverter.ToSingle(e.Buffer, i + c * 4);
                 buf[n++] = m / ch;
-                if (n == buf.Length) { Analyze(); n = 0; }
+                // one delivery holds several blocks: date each by its middle, not by the moment of delivery
+                if (n == buf.Length) { Analyze(end - ((e.BytesRecorded - i) / step - 1 + buf.Length / 2) * 1000L / hz); n = 0; }
             }
         };
         cap.StartRecording();
     }
-    static void Analyze()
+    static void Analyze(long atMs)
     {
         var f = new NAudio.Dsp.Complex[1024];
         double lv = 0;
         for (int i = 0; i < 1024; i++) { f[i].X = buf[i] * (float)NAudio.Dsp.FastFourierTransform.HammingWindow(i, 1024); lv += buf[i] * buf[i]; }
         NAudio.Dsp.FastFourierTransform.FFT(true, 10, f);
-        float b = 0; int hz = cap!.WaveFormat.SampleRate;
+        float b = 0; int hz = cap!.WaveFormat.SampleRate; Spectrum(f, hz);
         int hi = Math.Max(2, (int)(250.0 * 1024 / hz));
         for (int i = 1; i <= hi; i++) b += MathF.Sqrt(f[i].X * f[i].X + f[i].Y * f[i].Y);
         b /= hi; max = Math.Max(max * 0.9995f, b);
         float voc = 0; int v0 = Math.Max(2, (int)(300.0 * 1024 / hz)), v1 = (int)(4000.0 * 1024 / hz); for (int i = v0; i < v1; i++) voc += MathF.Sqrt(f[i].X * f[i].X + f[i].Y * f[i].Y); voc /= (v1 - v0);
         vocMax = Math.Max(vocMax * 0.9995f, voc); float vn = Math.Min(1.2f, voc / vocMax);
         float flux = Math.Max(0, vn - vocPrev); vocPrev = vn; vocFluxAvg = vocFluxAvg * 0.94f + flux * 0.06f;
-        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        if (flux > vocFluxAvg * 2.2f + 0.012f && vn > 0.04f && nowMs - OnsetMs > 110) OnsetMs = nowMs;
+        if (flux > vocFluxAvg * 2.2f + 0.012f && vn > 0.04f && atMs - onsetMs > 110) { onsetMs = atMs; onsets.Enqueue(atMs); }
         Bass = Math.Clamp(b / max, 0f, 1f); Level = (float)Math.Sqrt(lv / 1024);
+    }
+}
+
+// Position of the track. Players report it from time to time, between reports it is extrapolated. Some do not report on pause/resume:
+// then the pause would be counted as played time and the lyrics would run ahead by its length.
+class PlayClock
+{
+    string key = ""; long seen, pausedAt, pausedMs; bool was;
+    public (double pos, long at) Update(string k, double pos, long at, bool playing)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (k != key) { key = k; was = playing; seen = at; pausedAt = pausedMs = 0; }
+        if (at != seen) { seen = at; pausedMs = 0; if (pausedAt != 0) pausedAt = playing ? 0 : at; }   // a fresh report makes the correction unnecessary
+        if (was && !playing) pausedAt = Math.Max(now - 250, at);
+        if (!was && playing && pausedAt != 0) { long d = now - 250 - pausedAt; if (d > 0) { pausedMs += d; if (d > 700) Program.Log($"position: the player did not report the resume, pause of {d / 1000.0:0.0} s taken out"); } pausedAt = 0; }
+        was = playing;
+        if (!playing && pausedAt != 0 && at < pausedAt) pos += (pausedAt - at - pausedMs) / 1000.0;
+        return (pos, at + pausedMs);
     }
 }
 
 class Program
 {
+    static readonly int[] NoBands = new int[32];
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pepel");
     static StreamWriter? log;
     public static volatile string CurrentArtist = "", CurrentTitle = "";
@@ -175,8 +211,8 @@ class Program
     {
         SetProcessDPIAware();
         if (args.Contains("--restore-ui")) { Immersive.Restore(); return; }
-        if (args.Contains("--session-info")) { var mg2 = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); var s2 = mg2.GetCurrentSession(); if (s2 == null) File.WriteAllText(Path.Combine(Dir, "session.txt"), "none"); else { var pr = await s2.TryGetMediaPropertiesAsync(); File.WriteAllText(Path.Combine(Dir, "session.txt"), $"{s2.GetPlaybackInfo().PlaybackStatus} | {pr.Artist} — {pr.Title}"); } return; }   // diagnostic
-        if (args.Contains("--yandex-test")) { Directory.CreateDirectory(Dir); var mg = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); Buttons.Log = Log; Buttons.Session = () => mg.GetCurrentSession(); await Buttons.StartYandexAndPlay(); return; }   // diagnostic   // safety: bring back icons and taskbar if they stayed hidden
+        if (args.Contains("--autostart-on")) { Directory.CreateDirectory(Dir); Environment.ExitCode = Autostart.Enable("") ? 0 : 1; return; }   // used by the installer
+        if (args.Contains("--autostart-off")) { Environment.ExitCode = Autostart.Disable() ? 0 : 1; return; }
         if (args.Length >= 2 && args[0] == "--check")
         {   // проверка текстов: файл со строками "исполнитель|название|секунд"
             var res = new List<string>();
@@ -217,10 +253,25 @@ class Program
                 await Task.Delay(100);
             }
         });
+        // sound goes in its own small packet ~30 times a second: word reveal needs onsets within ~0.1 s, the 500 ms status packet lost most of them
+        _ = Task.Run(async () =>
+        {
+            using var ua = new UdpClient(); using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
+            while (await timer.WaitForNextTickAsync())
+            {
+                try
+                {
+                    var on = Audio.TakeOnsets(); if (GameNow) continue; bool quiet = Audio.Silent;
+                    var a = JsonSerializer.SerializeToUtf8Bytes(new { au = true, bass = quiet ? 0f : Audio.Bass, level = quiet ? 0f : Audio.Level, on, fft = quiet ? NoBands : Audio.Bands, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt, drag = Buttons.ShowFrac });
+                    await ua.SendAsync(a, a.Length, ep);
+                }
+                catch { }
+            }
+        });
         var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
         Buttons.Log = Log; Buttons.Session = () => mgr.GetCurrentSession();
         { var pb = System.Windows.Forms.Screen.PrimaryScreen!.Bounds; Buttons.Start(pb.X, pb.Y, pb.Width, pb.Height); Immersive.Primary = pb; }
-        string lyrPath = ""; int lyrVer = 0; string lyrKey = ""; Lyrics.Log = Log; string lastWhy = ""; string lastKey = ""; string coverPath = ""; int coverVer = 0; bool lastGame = false; bool lastPlaying = false;
+        string lyrPath = ""; int lyrVer = 0; bool lyrDone = false; var clockFix = new PlayClock(); string lyrKey = ""; Lyrics.Log = Log; string lastWhy = ""; string lastKey = ""; string coverPath = ""; int coverVer = 0; bool lastGame = false; bool lastPlaying = false;
         while (true)
         {
             try
@@ -229,7 +280,7 @@ class Program
                 if (game != lastGame) { Log(game ? "полноэкранная игра: пауза (" + gameWhy + ")" : "игра закрыта: обои работают"); lastGame = game; }
                 object msg;
                 var s = mgr.GetCurrentSession();
-                if (s == null) Immersive.Playing = false; if (s == null) msg = new { game, has = false, cpu = Cpu.Percent, imm = Immersive.IsHidden, level = Audio.Level, drag = -1f, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, bass = Audio.Bass, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt };
+                if (s == null) Immersive.Playing = false; if (s == null) msg = new { game, has = false, cpu = Cpu.Percent, imm = Immersive.IsHidden, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City };
                 else
                 {
                     var p = await s.TryGetMediaPropertiesAsync();
@@ -239,7 +290,7 @@ class Program
                     var key = $"{p.Artist}|{p.Title}";
                     if (key != lastKey)
                     {
-                        lastKey = key; CurrentArtist = p.Artist ?? ""; CurrentTitle = p.Title ?? ""; lyrPath = ""; lyrVer++; { var k = key; var ti = p.Title; var ar = p.Artist; var s2 = s; Task.Run(async () => { for (int tr = 0; tr < 4; tr++) { string? r = null; try { r = await Lyrics.Find(ti, ar, () => { try { return s2.GetTimelineProperties().EndTime.TotalSeconds; } catch { return 0; } }); } catch (Exception e) { Log("текст: ошибка " + e.Message); } if (lastKey != k) return; if (r != null) { lyrPath = r; lyrVer++; return; } await Task.Delay(20000); if (lastKey != k) return; } }); } Log($"трек: {p.Artist} — {p.Title}, {t.EndTime:mm\\:ss}");
+                        lastKey = key; CurrentArtist = p.Artist ?? ""; CurrentTitle = p.Title ?? ""; lyrDone = false; lyrPath = ""; lyrVer++; { var k = key; var ti = p.Title; var ar = p.Artist; var s2 = s; Task.Run(async () => { for (int tr = 0; tr < 4; tr++) { string? r = null; try { r = await Lyrics.Find(ti, ar, () => { try { return s2.GetTimelineProperties().EndTime.TotalSeconds; } catch { return 0; } }); } catch (Exception e) { Log("текст: ошибка " + e.Message); } if (lastKey != k) return; if (r != null) { lyrPath = r; lyrDone = true; lyrVer++; return; } await Task.Delay(20000); if (lastKey != k) return; } }); } Log($"трек: {p.Artist} — {p.Title}, {t.EndTime:mm\\:ss}");
                         if (p.Thumbnail != null)
                         {
                             try
@@ -255,11 +306,12 @@ class Program
                         else coverPath = "";
                     }
                     Immersive.Playing = playing; if (playing != lastPlaying) { Log(playing ? "музыка играет" : "музыка на паузе"); lastPlaying = playing; }
+                    var (posNow, posAtNow) = clockFix.Update(key, t.Position.TotalSeconds, t.LastUpdatedTime.ToUnixTimeMilliseconds(), playing);
                     msg = new
                     {
-                        game, has = true, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, bass = Audio.Bass, level = Audio.Level, app = s.SourceAppUserModelId, title = p.Title, artist = p.Artist, album = p.AlbumTitle,
-                        pos = t.Position.TotalSeconds, posAt = t.LastUpdatedTime.ToUnixTimeMilliseconds(), onset = Audio.OnsetMs, lyr = lyrPath, lyrVer, end = t.EndTime.TotalSeconds, playing,
-                        cover = coverPath, coverVer, cpu = Cpu.Percent, imm = Immersive.IsHidden, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt, drag = Buttons.ShowFrac, at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                        game, has = true, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, app = s.SourceAppUserModelId, title = p.Title, artist = p.Artist, album = p.AlbumTitle,
+                        pos = posNow, posAt = posAtNow, lyr = lyrPath, lyrVer, lyrDone, end = t.EndTime.TotalSeconds, playing,
+                        cover = coverPath, coverVer, cpu = Cpu.Percent, imm = Immersive.IsHidden, at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     };
                 }
                 var b = JsonSerializer.SerializeToUtf8Bytes(msg);
