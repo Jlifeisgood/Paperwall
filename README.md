@@ -8,7 +8,7 @@ It works with any player that reports its track to Windows (Spotify, Yandex Musi
 
 Built as a light replacement for Lively: about 2 % CPU and ~120 MB of RAM while music plays, and the wallpaper fully pauses when a game (or any maximized window) covers the desktop.
 
-> The interface (tray menu, clock, weather words) is localized: English, Russian, Uzbek, Turkish, Spanish, German, French. It follows the system language, or pick one in the tray menu → Language. A Russian README is available: [README.ru.md](README.ru.md).
+> The interface (tray menu, clock, weather words) is localized: English, Russian, Uzbek, Turkish, Spanish, German, French. It follows the system language, or pick one in the tray menu → Language. A Russian README is available: [README.ru.md](README.ru.md). News in Russian: [Telegram channel](https://t.me/paperwall_app).
 
 ## Features
 - Liquid cover shader, edge glow on the bass, smoke transition between tracks, flash on drops.

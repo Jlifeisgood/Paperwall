@@ -1,0 +1,36 @@
+name: telegram
+# Пишет в t.me/paperwall_app о новой версии, когда release.yml успешно собрал и выложил релиз.
+# Событие release здесь не подходит: релиз создаёт GITHUB_TOKEN, а такие события другие workflow не запускают.
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Версия, например v0.5.0'
+        required: true
+      send:
+        description: 'Опубликовать (иначе только проверка)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency: telegram
+jobs:
+  post:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Пост в канал
+        env:
+          TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+          DRY: ${{ (github.event_name == 'workflow_dispatch' && !inputs.send) && '--dry' || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: node .github/telegram/post.mjs "$TAG" $DRY
