@@ -15,6 +15,7 @@ public partial class HorizonLayer : LineStyle
         var v = new Vector2[Rows * (Cols + 1)]; for (int r = 0; r < Rows; r++) for (int c = 0; c <= Cols; c++) v[r * (Cols + 1) + c] = new Vector2(c * 2f / Cols - 1, r);
         var ix = new int[(Rows - 1) * Cols * 6]; int n = 0; for (int r = 0; r < Rows - 1; r++) for (int c = 0; c < Cols; c++) { int a = r * (Cols + 1) + c, b = a + Cols + 1; ix[n++] = a; ix[n++] = a + 1; ix[n++] = b; ix[n++] = a + 1; ix[n++] = b + 1; ix[n++] = b; }
         var arr = new Godot.Collections.Array(); arr.Resize((int)Mesh.ArrayType.Max); arr[(int)Mesh.ArrayType.Vertex] = v; arr[(int)Mesh.ArrayType.Index] = ix; var mesh = new ArrayMesh(); mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arr);
+        for (int r = 0; r < 64; r++) for (int i = 0; i < 32; i++) data[r * 32 + i] = (byte)(60 + 34 * MathF.Sin(i * 1.7f + r * 0.6f) * MathF.Cos(r * 0.37f - i * 0.5f));   // low hills until the first sound has come
         img = Image.CreateFromData(32, 64, false, Image.Format.R8, data); hist = ImageTexture.CreateFromImage(img); mL = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/terrain.gdshader") }; mL.SetShaderParameter("hist", hist);
         land = new MeshInstance2D { Mesh = mesh, Material = mL, ShowBehindParent = true }; AddChild(land); RenderingServer.CanvasItemSetCustomRect(land.GetCanvasItem(), true, new Rect2(-4000, -4000, 16000, 12000));
         now = Cover; mS.SetShaderParameter(nCover, now); mS.SetShaderParameter(nPrev, now);
@@ -23,7 +24,7 @@ public partial class HorizonLayer : LineStyle
     {
         if (land == null) Build(); int upto = Follow(); float W = Size.X, H = Size.Y; bool lyr = Engine?.Lines != null; var acc = Ui.Accent(Neon); float bass = (Bands[1] + Bands[2] + Bands[3]) / 3;
         if (sized != Size) { sized = Size; mL.SetShaderParameter(nScreen, Size); mS.SetShaderParameter("asp", W / H); }
-        if (Cover != now) { mS.SetShaderParameter(nPrev, now); now = Cover; mS.SetShaderParameter(nCover, now); sunMix = 1; }
+        if (Cover != now) { if (sunMix <= 0.5f) { mS.SetShaderParameter(nPrev, now); sunMix = 1 - sunMix; } now = Cover; mS.SetShaderParameter(nCover, now); }   // two changes in a row: no jump
         if (sunMix > 0) { sunMix = Math.Max(0, sunMix - Dt / 1.6f); mS.SetShaderParameter(nMix, sunMix); if (sunMix == 0) mS.SetShaderParameter(nPrev, now); }
         part += Dt * RowsPerSec * (Playing ? 1 : 0.25f); bool add = part >= 1; while (part >= 1) { part--; head = (head + 1) % 64; for (int i = 0; i < 32; i++) data[head * 32 + i] = (byte)Math.Clamp(Bands[i] * 255, 0, 255); }
         if (add) { img.SetData(32, 64, false, Image.Format.R8, data); hist.Update(img); }

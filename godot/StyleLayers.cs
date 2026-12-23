@@ -90,55 +90,44 @@ public partial class DuoLayer : StyleBase
     }
 }
 
-// ---------- стопка слов: поёмое слово большое в центре, прежние уменьшаются и уплывают вверх ----------
-public partial class StackLayer : StyleBase
+// ---------- flight: the sung word comes from the depth to the middle, the earlier ones fly past the viewer ----------
+public partial class StackLayer : LineStyle
 {
-    Font font = null!;
-    class SW { public string Text = ""; public string[] Letters = Array.Empty<string>(); public float Big; public int Line; public double Born; public float? X, Y; public float S, A, Side, Rot; public float[]? Wid; public float Tot; }
-    List<SW> stack = new(); string song = ""; HashSet<string> seen = new(); double lastT, lastWordAt; readonly Random rnd = new();
-    static readonly float[][] Slots = { new[] { 0f, 1, 1, 0 }, new[] { -0.78f, 0.48f, 0.82f, 1 }, new[] { -1.22f, 0.34f, 0.5f, -1 }, new[] { -1.55f, 0.26f, 0.25f, 1 }, new[] { -1.8f, 0.2f, 0, -1 } };
-    public override void _Ready() { base._Ready(); font = MakeFont(800, "Segoe UI Variable Display", "Segoe UI", "Arial"); }
-    void Push(string text, double now, int line)
+    const int Rays = 64;
+    Font font = null!; readonly Random rnd = new(); string song = ""; float travel; int nth; (int line, int word) seen = (-1, -1); readonly List<Fly> fly = new(); readonly Vector2[] pts = new Vector2[Rays * 2]; readonly Color[] cols = new Color[Rays]; readonly float[] ang = new float[Rays], pha = new float[Rays];
+    class Fly { public string Text = ""; public double Born, Left = -1; public float Size, W, Rot; public Vector2 Dir; public bool Loud; }
+    public override void _Ready() { base._Ready(); font = MakeFont(800, "Segoe UI Variable Display", "Segoe UI", "Arial"); for (int i = 0; i < Rays; i++) { ang[i] = (i + (float)rnd.NextDouble()) / Rays * Mathf.Tau; pha[i] = (float)rnd.NextDouble(); } }
+    void Push(string raw, float S, float W)
     {
-        string clean = text.TrimEnd('.', ',', ';', ':'); var letters = System.Globalization.StringInfo.GetTextElementEnumerator(clean); var l = new List<string>(); while (letters.MoveNext()) l.Add((string)letters.Current);
-        bool loud = text.EndsWith('!') || text.EndsWith('?') || (clean.Length > 1 && clean == clean.ToUpperInvariant() && clean.Any(char.IsLetter));
-        float big = Math.Max(0.72f, Math.Min(1.12f, 0.6f + l.Count * 0.07f)) * (loud ? 1.15f : 1);
-        stack.Insert(0, new SW { Text = clean, Letters = l.ToArray(), Big = big, Line = line, Born = now, Side = (rnd.NextDouble() < 0.5 ? -1 : 1) * (0.25f + (float)rnd.NextDouble() * 0.35f), Rot = ((float)rnd.NextDouble() - 0.5f) * 0.09f });
-        if (stack.Count > Slots.Length) stack.RemoveRange(Slots.Length, stack.Count - Slots.Length); lastWordAt = now;
+        string t = raw.Trim().TrimEnd('.', ',', ';', ':'); if (t == "") return; double now = Now; if (fly.Count > 0) fly[^1].Left = now;
+        bool loud = raw.EndsWith('!') || raw.EndsWith('?') || t.Length > 1 && t == t.ToUpperInvariant() && t.Any(char.IsLetter); float fs = MathF.Round(S * (loud ? 1.15f : t.Length < 3 ? 0.85f : 1)), w = Tw(font, t, fs); if (w > W * 0.82f) { fs = MathF.Floor(fs * W * 0.82f / w); w = Tw(font, t, fs); }
+        nth++; float x = (nth % 2 == 0 ? 1 : -1) * (0.55f + 0.75f * (float)rnd.NextDouble()); fly.Add(new Fly { Text = t, Born = now, Size = fs, W = w, Loud = loud, Dir = new Vector2(x, -0.95f - 0.25f * (float)rnd.NextDouble()), Rot = x * 0.10f }); if (fly.Count > 7) fly.RemoveAt(0);
     }
     public override void _Draw()
     {
-        double now = Time.GetTicksMsec(); float W = Size.X, H = Size.Y, S = MathF.Round(H * 0.105f), AX = W * 0.5f, AY = H * 0.56f; float dt = (float)Math.Min(60, now - (lastT == 0 ? now : lastT)); lastT = now;
-        if (SongKey != song) { stack.Clear(); seen.Clear(); song = SongKey; }
-        if (Engine?.Lines == null) { DrawTitle(S, AX, AY); return; }
-        var (all, upto, _, _) = Tick();
-        if (all != null) for (int i = 0; i <= upto; i++) { string k = SongKey + "|" + Engine.Idx + "|" + i; if (!seen.Add(k)) continue; if (upto - i < 3) Push(all[i].Text.Trim(), now, Engine.Idx); }
-        if (seen.Count > 600) seen.Clear();
-        if (stack.Count == 0) return;
-        float quiet = Math.Clamp((float)(now - lastWordAt - 4000) / 1500, 0, 1), ease = 1 - MathF.Exp(-dt / 45);
-        var tint = new Color(1 - (1 - Neon.R) * 0.35f, 1 - (1 - Neon.G) * 0.35f, 1 - (1 - Neon.B) * 0.35f); int curLine = stack[0].Line;
-        for (int rk = stack.Count - 1; rk >= 0; rk--)
+        int upto = Follow(); float W = Size.X, H = Size.Y, S = MathF.Round(H * 0.19f); var C = new Vector2(W * 0.5f, H * 0.40f); var acc = Ui.Accent(Neon); float bass = (Bands[1] + Bands[2] + Bands[3]) / 3;
+        if (SongKey != song) { song = SongKey; fly.Clear(); seen = (-1, -1); }
+        // light running past: faster on the bass
+        travel += Dt * (Playing ? 0.10f + 0.55f * bass : 0.03f);
+        for (int i = 0; i < Rays; i++)
         {
-            var w = stack[rk]; var slot = Slots[rk]; bool old = w.Line != curLine;
-            float tx = AX + slot[3] * w.Side * S * 1.1f, ty = AY + slot[0] * S - (old ? S * 0.55f : 0), ts = slot[1] * (rk == 0 ? w.Big : 1), ta = slot[2] * (1 - quiet) * (old ? 0.3f : 1);
-            if (w.X == null) { w.X = tx; w.Y = ty; w.S = ts; }
-            w.X += (tx - w.X.Value) * ease; w.Y += (ty - w.Y!.Value) * ease; w.S += (ts - w.S) * ease; w.A += (ta - w.A) * (rk == 0 ? 1 : ease);
-            if (w.A < 0.01f) continue;
-            float sc = w.S * (rk == 0 ? 1 + Beat * 0.04f : 1);
-            if (w.Wid == null) { w.Wid = new float[w.Letters.Length]; float acc = 0; for (int i = 0; i < w.Letters.Length; i++) { w.Wid[i] = acc; acc += Tw(font, w.Letters[i], S); } w.Tot = acc; }
-            DrawSetTransformMatrix(new Transform2D(rk == 0 ? w.Rot * 0.4f : w.Rot, new Vector2(sc, sc), 0, new Vector2(w.X.Value, w.Y.Value)));
-            double age = now - w.Born; int n = w.Letters.Length; float stagger = Math.Min(22, 150f / Math.Max(1, n)), dur = 170;
-            for (int i = 0; i < n; i++)
-            {
-                float k = rk == 0 ? Math.Clamp((float)(age - i * stagger) / dur, 0, 1) : 1; if (k <= 0) continue; float e = 1 - MathF.Pow(1 - k, 3);
-                var p = new Vector2(w.Wid[i] - w.Tot / 2, (1 - e) * S * 0.5f);
-                var col = rk == 0 ? tint : new Color(0.93f, 0.93f, 0.96f);
-                if (e < 1) T(font, w.Letters[i], S, p + new Vector2(0, S * 0.2f * (1 - e)), new Color(col, w.A * 0.18f * (1 - e)));
-                TS(font, w.Letters[i], S, p, new Color(col, w.A * e), S * (rk == 0 ? 0.07f : 0.03f));
-            }
+            float f = pha[i] + travel; f -= MathF.Floor(f); float r = 0.07f + f * f * 0.75f, len = 0.012f + r * (0.10f + 0.30f * bass); var d = new Vector2(MathF.Cos(ang[i]), MathF.Sin(ang[i]));
+            pts[i * 2] = C + d * r * W; pts[i * 2 + 1] = C + d * (r + len) * W; cols[i] = Ui.A(acc, MathF.Min(1, f * 3) * (0.10f + 0.34f * bass));
         }
-        DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-        Sub(font, all, upto, new Color(0.96f, 0.94f, 0.9f), H * PosterLayer.SubY);
+        DrawMultilineColors(pts, cols, MathF.Max(1.5f, H * 0.0022f), true);
+        if (Engine?.Lines == null) { DrawTitle(S * 0.55f, W * 0.5f, H * 0.56f); return; }
+        if (Cur != null && upto >= 0) { int from = seen.line == LineNo ? seen.word + 1 : 0; for (int i = upto - from > 1 ? upto : from; i <= upto; i++) Push(Cur[i].Text, S, W); seen = (LineNo, upto); }
+        double now = Now; fly.RemoveAll(f => f.Left > 0 && now - f.Left > 1500);
+        float quiet = fly.Count == 0 ? 0 : 1 - Math.Clamp((float)(now - fly[^1].Born - 4500) / 1500, 0, 1); var tint = Ui.Text.Lerp(acc, 0.25f);
+        foreach (var f in fly)
+        {
+            float s = (float)(now - f.Born) / 1000, k = Ui.Ease(s / 0.24f), fresh = MathF.Exp(-5 * s), z = (0.10f + 0.90f * k) * (1 + 0.012f * MathF.Min(s, 6)) * (1 + 0.035f * Beat), a = k * quiet; var p = C + new Vector2(0, S * 0.12f); float rot = 0;
+            if (f.Left > 0) { float u = (float)(now - f.Left) / 1000, g = MathF.Exp(u * 1.5f); p += f.Dir * H * (0.20f * Ui.Ease(u / 0.22f) + 0.13f * (g - 1)); z *= 0.62f + 0.38f * g; z *= 1 - 0.28f * Ui.Ease(u / 0.2f) * MathF.Exp(-u * 1.2f); a *= 0.62f * MathF.Exp(-u * 1.9f) * (1 - Math.Clamp((u - 1.1f) / 0.4f, 0, 1)); rot = f.Rot * Ui.Ease(u / 0.5f); }
+            if (a < 0.01f) continue; DrawSetTransform(p, rot, new Vector2(z, z)); var o = new Vector2(-f.W / 2, f.Size * 0.35f); int fs = (int)f.Size;
+            if (f.Left <= 0) { if (fresh > 0.03f) DrawStringOutline(font, o, f.Text, HorizontalAlignment.Left, -1, fs, (int)(fs * 0.16f), Ui.A(acc, 0.28f * fresh)); DrawStringOutline(font, o + new Vector2(0, fs * 0.02f), f.Text, HorizontalAlignment.Left, -1, fs, (int)(fs * 0.06f), new Color(0, 0, 0, 0.40f * a)); }
+            T(font, f.Text, fs, o, Ui.A(f.Left > 0 ? tint : Ui.Text.Lerp(acc, Math.Clamp(fresh * 1.2f + (f.Loud ? 0.35f : 0), 0, 0.8f)), a));
+        }
+        DrawSetTransform(Vector2.Zero, 0, Vector2.One); if (Cur != null) Sub(font, Cur, upto, new Color(0.96f, 0.95f, 0.93f), H * PosterLayer.SubY);
     }
     void DrawTitle(float S, float AX, float AY)
     {

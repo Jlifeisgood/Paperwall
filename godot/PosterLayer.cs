@@ -65,10 +65,10 @@ public partial class PosterLayer : StyleBase
                 foreach (int j in order) if (j >= 0 && emoji == null) { var e = EmojiDict.For(words![j].Text); if (e != null) emoji = (e, j); }
             }
         }
-        float W = Size.X, H = Size.Y, S = MathF.Round(H * 0.135f), AX = W * 0.5f, AY = H * 0.5f;
+        float W = Size.X, H = Size.Y, S = MathF.Round(H * 0.215f), AX = W * 0.5f, AY = H * 0.485f;
         var cream = Mono ? new Color(0.94f, 0.94f, 0.95f) : new Color((244 * 0.8f + Neon.R * 255 * 0.2f) / 255, (236 * 0.8f + Neon.G * 255 * 0.2f) / 255, (214 * 0.8f + Neon.B * 255 * 0.2f) / 255);
         var ink = new Color(Neon.R * 0.12f, Neon.G * 0.12f, Neon.B * 0.12f);
-        DrawSubtitles(all, upto, W, H);
+        DrawPrint(W, H, cream); DrawSubtitles(all, upto, W, H);
         if (prev != null) { float kk = (float)((now - prevAt) / 260); if (kk < 1) DrawChunk(prev.Value.c, prev.Value.w, prev.Value.born, prev.Value.emoji, kk, prev.Value.dir, 0, now, S, AX, AY, cream, ink); else prev = null; }
         if (chunks != null && cur >= 0)
         {
@@ -76,6 +76,16 @@ public partial class PosterLayer : StyleBase
             double th = c.Hero < born.Count && born[c.Hero] != null ? now - born[c.Hero]!.Value : -1;
             if (th >= 0 && th < 160) DrawRect(new Rect2(0, 0, W, H), new Color(cream, 0.09f * (1 - (float)th / 160)));
         }
+    }
+    // the cover as a printed sheet behind the word: it swings to the other side with every new word
+    float sideX = 1; double lastT;
+    void DrawPrint(float W, float H, Color cream)
+    {
+        double t = Time.GetTicksMsec(); float dt = (float)Math.Min(0.06, (t - lastT) / 1000); lastT = t; sideX += (dir - sideX) * (1 - MathF.Exp(-dt * 5)); if (Cover == null) return;
+        float s = H * 0.52f * (1 + 0.02f * Beat); var acc = Ui.Accent(Neon); var at = new Vector2(W * (0.5f - 0.17f * sideX), H * 0.375f);
+        DrawSetTransform(at, -0.075f * sideX, Vector2.One); float o = H * 0.018f;
+        DrawRect(new Rect2(-s / 2 - o * sideX, -s / 2 + o, s, s), new Color(acc.R * 0.72f, acc.G * 0.72f, acc.B * 0.72f, 0.9f));
+        DrawTextureRect(Cover, new Rect2(-s / 2, -s / 2, s, s), false, new Color(0.50f + 0.08f * Neon.R, 0.50f + 0.08f * Neon.G, 0.50f + 0.08f * Neon.B)); DrawSetTransform(Vector2.Zero, 0, Vector2.One);
     }
     public static float SubSize = 0.042f, SubY = 0.70f;
 
@@ -126,7 +136,7 @@ public partial class PosterLayer : StyleBase
     {
         float W = Size.X;
         string heroT = w[c.Hero].Text.TrimEnd(',', '.', ';', ':');
-        float hw = Measure(heroT, S).X, hs = S; if (hw > W * 0.6f) { hs = S * W * 0.6f / hw; hw = W * 0.6f; }
+        float hw = Measure(heroT, S).X, hs = S; if (hw > W * 0.84f) { hs = S * W * 0.84f / hw; hw = W * 0.84f; }
         float ik = outK > 0 ? 1 : Math.Min(1, (float)((now - inAt) / 240)), ie = 1 - MathF.Pow(1 - ik, 3), oe = outK * outK;
         var pos = new Vector2(AX + dr * (1 - ie) * W * 0.1f - dr * oe * W * 0.35f, AY - oe * S * 0.4f);
         float rot = -dr * oe * 0.25f + (outK > 0 ? 0 : dr * Beat * 0.025f);
@@ -152,7 +162,9 @@ public partial class PosterLayer : StyleBase
             float kk = Math.Min(1, (float)th / 200), e = BackOut(kk), sc = 1.9f - 0.9f * e;
             DrawSetTransformMatrix(xf * new Transform2D(0, new Vector2(sc, sc), 0, Vector2.Zero));
             if (kk < 1) for (int g = 1; g <= 4; g++) Txt(heroT, hs, new Vector2(left + dr * g * S * 0.22f * (1 - kk), 0), new Color(cream, 0.13f * fade * (1 - kk) * (5 - g) / 4));
-            Shadowed(heroT, hs, new Vector2(left, 0), new Color(cream, fade * Math.Min(1, kk * 3)), S * 0.18f);
+            if (outK <= 0) { DrawSetTransformMatrix(xf * new Transform2D(0, new Vector2(2.7f, 2.7f), 0, new Vector2(0, S * 0.55f))); Txt(heroT, hs, new Vector2(left, 0), new Color(cream, 0.035f * e)); DrawSetTransformMatrix(xf * new Transform2D(0, new Vector2(sc, sc), 0, Vector2.Zero)); }
+            DrawStringOutline(font, new Vector2(left, 0), heroT, HorizontalAlignment.Left, -1, (int)hs, (int)(hs * 0.09f), new Color(ink, 0.55f * fade * Math.Min(1, kk * 3)));
+            Shadowed(heroT, hs, new Vector2(left, 0), new Color(cream, fade * Math.Min(1, kk * 3)), S * 0.12f);
             DrawSetTransformMatrix(xf);
         }
         if (c.Post >= 0)

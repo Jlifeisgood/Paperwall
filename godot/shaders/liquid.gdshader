@@ -81,6 +81,13 @@ void fragment() {
 		// насыщенность
 		float g = dot(col, vec3(0.299, 0.587, 0.114));
 		col = mix(vec3(g), col, mix(1.0, 1.7, smoothstep(0.06, 0.3, cover_sat)));
+		// a light cover gives a deep picture, not a pale one: the words are white. The average goes down, the contrast up, the hue stays
+		const vec3 W = vec3(0.299, 0.587, 0.114);
+		float avg = max(mix(dot(textureLod(cover, vec2(0.5), 9.0).rgb, W), dot(textureLod(cover_prev, vec2(0.5), 9.0).rgb, W), mix_prev), 0.02);
+		float light = smoothstep(0.26, 0.62, avg), l = max(dot(max(col, 0.0), W), 0.002), l2 = min(avg, 0.36) * pow(l / avg, mix(1.0, 1.7, light));
+		l2 = mix(l * mix(1.0, clamp(0.17 / avg, 1.0, 1.9), smoothstep(0.06, 0.3, cover_sat)), l2, smoothstep(0.30, 0.38, avg)); l2 = l2 < 0.34 ? l2 : 0.34 + 0.16 * (1.0 - exp(-(l2 - 0.34) / 0.16));
+		col = max(mix(vec3(l2), max(col, 0.0) * l2 / l, 1.0 + 1.5 * light * smoothstep(0.06, 0.3, cover_sat)), 0.0);
+		float top = max(col.r, max(col.g, col.b)); if (top > 0.52) { float t2 = 0.52 + 0.16 * (1.0 - exp(-(top - 0.52) / 0.16)); col = mix(col * t2 / top, vec3(l2) + (col - vec3(l2)) * clamp((t2 - l2) / max(top - l2, 0.01), 0.0, 1.0), 0.5); }   // pure red or blue does not burn
 	}
 	uv = raw;
 	// светящиеся точки, поднимаются вверх, ярче на басу
@@ -95,7 +102,7 @@ void fragment() {
 	if (poster_tone > 0.01) {   // единая тёплая гамма под текст
 		float lum = dot(col, vec3(0.299, 0.587, 0.114));
 		vec3 warm = mix(vec3(0.82), mix(neon, vec3(0.94, 0.84, 0.67), 0.45), smoothstep(0.06, 0.3, cover_sat));
-		col = mix(col, vec3(lum) * warm * 1.7, 0.75 * poster_tone);
+		col = mix(col, vec3(lum) * warm * 1.05, 0.70 * poster_tone);
 	}
 	// чёрно-белые обложки (как у EsDeeKid): тёмная, почти чёрная тема
 	col *= mix(0.5, 1.0, smoothstep(0.06, 0.3, cover_sat));
@@ -116,7 +123,8 @@ void fragment() {
 	float e = clamp(1.0 - max(dist, 0.0) / w, 0.0, 1.0);
 	float glow = e * e * (0.25 + 0.95 * n) * k;
 	if (uv.y > bottom) glow = 0.0;
-	col += mix(neon, neon.brg, 0.22 * smoothstep(0.06, 0.3, cover_sat) * n) * glow * 0.9;
+	vec3 nn = max(mix(vec3(dot(neon, vec3(0.299, 0.587, 0.114))), neon, 1.0 + 0.8 * smoothstep(0.06, 0.3, cover_sat)), 0.0);
+	col += mix(nn, nn.brg, 0.22 * smoothstep(0.06, 0.3, cover_sat) * n) * glow * 0.9;
 
 	if (drop > 0.001) {
 		vec2 q = (UV - 0.5) * vec2(asp, 1.0); float ang = atan(q.y, q.x), rad = length(q);

@@ -21,12 +21,12 @@ uniform int total = 30000;
 varying flat vec4 ink;
 varying flat float soft;
 
-float h1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+float h1(float n) { float p = fract(n * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }   // the usual sin() one put the dust in heaps
 vec3 h3(float n) { return vec3(h1(n + 0.1), h1(n + 17.3), h1(n + 41.7)); }
 float band(float r) { float x = clamp(r, 0.0, 1.0) * 7.0; int i = int(x); float a = i < 4 ? low[i] : high[i - 4]; int j = min(i + 1, 7); float b = j < 4 ? low[j] : high[j - 4]; return mix(a, b, fract(x)); }
 float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
 // dark covers are lifted, bright ones held back, so that the relief is seen on any of them
-vec4 pick(sampler2D s, vec2 uv) { float m = lum(textureLod(s, vec2(0.5), 7.0).rgb), g = clamp(0.36 / max(m, 0.02), 0.78, 3.6); return vec4(textureLod(s, uv, 1.0).rgb * g, m * g); }   // w: average brightness
+vec4 pick(sampler2D s, vec2 uv, float lod) { float m = lum(textureLod(s, vec2(0.5), 7.0).rgb), g = clamp(0.36 / max(m, 0.02), 0.78, 3.6); return vec4(textureLod(s, uv, lod).rgb * g, m * g); }   // w: average brightness
 
 void vertex() {
 	float id = float(INSTANCE_ID); vec3 rnd = h3(id);
@@ -40,17 +40,17 @@ void vertex() {
 	float k = clamp(morph * 1.45 - rnd.z * 0.45, 0.0, 1.0); k = k * k * (3.0 - 2.0 * k);
 	float away = sin(k * 3.14159);
 	vec2 uv = dust ? 1.0 - abs(1.0 - mod(g * 0.55 + 0.5, 2.0)) : g + 0.5;
-	vec4 now = pick(cover, uv), old = pick(cover_prev, uv);
+	vec4 now = pick(cover, uv, 0.8), old = pick(cover_prev, uv, 0.8);
 	vec4 cm = morph >= 1.0 ? now : mix(old, now, smoothstep(0.35, 0.65, k)); vec3 c = cm.rgb;
-	float L = min(lum(c), 1.0);
+	float L = min(lum(c), 1.0), D = morph >= 1.0 ? lum(pick(cover, uv, 3.6).rgb) : mix(lum(pick(cover_prev, uv, 3.6).rgb), lum(pick(cover, uv, 3.6).rgb), smoothstep(0.35, 0.65, k));   // depth from a blurred copy: faces keep their shape
 	// light from the upper left: the relief looks carved
-	float slope = dust ? 0.0 : clamp((L - lum(pick(cover, uv - vec2(0.014, 0.018)).rgb)) * 2.2 * smoothstep(0.8, 1.0, morph), -0.45, 0.55);
+	float slope = dust ? 0.0 : clamp((D - lum(pick(cover, uv - vec2(0.022, 0.028), 3.2).rgb)) * 1.7 * smoothstep(0.8, 1.0, morph), -0.45, 0.55);
 
 	// relief: brightness, slow folds and the spectrum running from the middle to the edge
 	vec3 p = vec3(g, 0.0);
 	float b = band(rad), bass = low.x;
 	float fold = sin(g.x * 4.1 + t * 0.42) * cos(g.y * 3.3 - t * 0.31) + 0.5 * sin((g.x + g.y) * 7.0 - t * 0.55);
-	p.z = (L - cm.w - 0.05) * (0.20 + 0.20 * bass) + fold * 0.045 + b * 0.16 * sin(rad * 15.0 - t * 3.2);
+	p.z = (min(D, 1.0) - cm.w) * (0.15 + 0.17 * bass) + fold * 0.040 + b * 0.12 * sin(rad * 15.0 - t * 3.2);
 	if (dust) { p.z = (rnd.z - 0.6) * 0.8 + fold * 0.12; p.y += 0.05 * sin(g.x * 3.0 + t * 0.4) ; }
 	else {   // the border is frayed: some grains come off it and drift
 		float e = smoothstep(0.36, 0.52, max(abs(g.x), abs(g.y))) * pow(rnd.z, 3.0);
@@ -65,7 +65,7 @@ void vertex() {
 	}
 
 	// camera
-	float ya = 0.46 * sin(t * 0.21), pi = 0.20 + 0.13 * sin(t * 0.16 + 1.0);
+	float ya = 0.40 * sin(t * 0.21), pi = 0.15 + 0.12 * sin(t * 0.16 + 1.0);
 	p.xz = vec2(cos(ya) * p.x + sin(ya) * p.z, cos(ya) * p.z - sin(ya) * p.x);
 	p.yz = vec2(cos(pi) * p.y - sin(pi) * p.z, cos(pi) * p.z + sin(pi) * p.y);
 	float per = 1.9 / max(1.9 - p.z, 0.35);

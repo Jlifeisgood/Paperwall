@@ -13,7 +13,7 @@ Built as a light replacement for Lively: about 2 % CPU and ~120 MB of RAM while 
 ## Features
 - Liquid cover shader, edge glow on the bass, smoke transition between tracks, flash on drops.
 - Synced lyrics from LRCLIB with an on-disk cache; when LRCLIB has several synced versions of a song, the timing most of them agree on is used. Words follow the singing pace of the song. If the voice is clearly heard to be off the lyrics, the offset is corrected and remembered for that song; otherwise use the − / + buttons.
-- Modes: **particles** (the cover made of 40 000 grains with depth), **horizon** (a land made of the last seconds of sound), scrolling lines, neon sign, karaoke, vinyl, spectrum ring, terminal, poster, duotone, word stack, book, chat. **Auto** deals them like a shuffled deck: a new one for every song and again about once a minute, none repeats until all have been shown (modes that do not suit the tempo are skipped). Without lyrics you get the vinyl or the spectrum ring. You can pin a mode, also per artist.
+- Modes: **particles** (the cover made of 40 000 grains with depth), **horizon** (a land made of the last seconds of sound), scrolling lines, neon sign, karaoke, vinyl, spectrum ring, terminal, poster, duotone, flight (words from the depth), book, chat. **Auto** deals them like a shuffled deck: a new one for every song and again about once a minute, none repeats until all have been shown (modes that do not suit the tempo are skipped). Without lyrics you get the vinyl or the spectrum ring. You can pin a mode, also per artist.
 - A player panel right on the wallpaper: cover, ⏮ ⏯ ⏭, seek bar (click and drag), lyrics timing − / +, next mode.
 - Clock, date and weather ([Open-Meteo](https://open-meteo.com)), snow / rain / fog.
 - Auto-pause: when the topmost window covers the desktop (a game, a maximized window) the renderer hides and uses almost no CPU.
@@ -38,7 +38,7 @@ Taken in demo mode with an invented track and lyrics (`godot -- --demo --style=<
 |---|---|---|
 | ![vinyl](docs/screenshots/vinyl.jpg) | ![pulse](docs/screenshots/pulse.jpg) | ![terminal](docs/screenshots/terminal.jpg) |
 
-| Poster | Duotone | Word stack |
+| Poster | Duotone | Flight |
 |---|---|---|
 | ![poster](docs/screenshots/poster.jpg) | ![duo](docs/screenshots/duo.jpg) | ![stack](docs/screenshots/stack.jpg) |
 

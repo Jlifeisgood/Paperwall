@@ -38,7 +38,7 @@ public partial class Main
             "Every window learns the color of the night", "We keep the engine humming low and slow", "Neon on the edges where the quiet colors grow" };
         var lines = new List<LLine>(); double t = 6;
         foreach (var s in txt) { lines.Add(new LLine { T = t, Text = s }); t += 3.6; }
-        engine.Lines = Array.IndexOf(args, "--nolyrics") >= 0 ? null : lines; engine.Approx = false;
+        demoLines = lines; engine.Lines = Array.IndexOf(args, "--nolyrics") >= 0 ? null : lines; engine.Approx = false;
         posS = demoPos; posAtMs = Time.GetUnixTimeFromSystem() * 1000; endS = 180; playing = true;
         clock.Temp = 4; clock.Code = 3; clock.City = demoLang == "ru" ? "Город" : "City"; noMusic = Array.IndexOf(args, "--idle") >= 0; bass = 0.5f; tbNow = tbTarget = 0f; dock.Playing = true; lyrDone = true; clock.Lang = demoLang; if (noMusic) { songKey = ""; engine.Lines = null; dock.Playing = playing = false; }
     }
@@ -54,12 +54,13 @@ public partial class Main
         }
         if (seqDir == "") { wakeT = 100; Put(uWake, 1); }   // still pictures are taken without the opening
     }
-    double demoClock; Image demoCover;
+    double demoClock; Image demoCover; List<LLine> demoLines;
     void DemoDo(string w)
     {
         switch (w)
         {
             case "song": curArtist = "Another Artist"; curTitle = "Second Song"; var im = (Image)demoCover.Duplicate(); im.AdjustBcs(1, 1, 1); for (int y = 0; y < 512; y += 1) for (int x = 0; x < 512; x += 1) { var c = im.GetPixel(x, y); im.SetPixel(x, y, new Color(c.G, c.B, c.R)); } SetCover(im); break;
+            case "drop": dropV = 1; break; case "back": SetCover((Image)demoCover.Duplicate()); break; case "lyrics": engine.Lines = demoLines; break;
             case "mode": dock.Btn = 4; dock.BtnAt++; break; case "next": dock.Btn = 3; dock.BtnAt++; break;
             case "pause": dock.Btn = 2; dock.BtnAt++; playing = dock.Playing = false; posS += (Time.GetUnixTimeFromSystem() * 1000 - posAtMs) / 1000; break;
             case "play": dock.Btn = 2; dock.BtnAt++; noMusic = false; playing = dock.Playing = true; posAtMs = Time.GetUnixTimeFromSystem() * 1000; break;
