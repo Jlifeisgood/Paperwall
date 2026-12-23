@@ -14,6 +14,23 @@ static class Lyrics
     public static Action<string> Log = _ => { };
 
     static string Norm(string? t) => Regex.Replace((t ?? "").ToLowerInvariant().Replace('ё', 'е'), "[^a-zа-я0-9ўқғҳ]+", " ").Trim();
+    // the same name in Cyrillic and in Latin letters: "Тохир Содиков" and "Tohir Sodiqov", "Who.I.AM" and "WHOiAM"
+    static readonly string[] Lat = "a b v g d e zh z i y k l m n o p r s t u f h ts ch sh sch  y  e yu ya".Split(' ');
+    static string Plain(string t)
+    {
+        var o = new StringBuilder(); foreach (var c in Norm(new string((t ?? "").Normalize(NormalizationForm.FormD).Where(x => x < 0x300 || x > 0x36f).ToArray()))) if (c is >= 'а' and <= 'я') o.Append(Lat[c - 'а']); else if (c != ' ') o.Append(c switch { 'ў' => 'u', 'қ' => 'q', 'ғ' => 'g', 'ҳ' => 'h', _ => c });
+        return o.ToString();
+    }
+    static bool Alike(string a, string b)
+    {
+        a = Plain(a); b = Plain(b); if (a.Length > 60) a = a[..60]; if (b.Length > 60) b = b[..60]; if (a == "" || b == "") return false; if (a.Length >= 4 && b.Contains(a) || b.Length >= 4 && a.Contains(b)) return true;
+        var d = Enumerable.Range(0, b.Length + 1).ToArray(); for (int i = 1; i <= a.Length; i++) { int diag = d[0]; d[0] = i; for (int j = 1; j <= b.Length; j++) { int was = d[j]; d[j] = Math.Min(Math.Min(d[j], d[j - 1]) + 1, diag + (a[i - 1] == b[j - 1] ? 0 : 1)); diag = was; } }
+        return d[b.Length] <= Math.Max(a.Length, b.Length) * 0.35;
+    }
+    // a slowed or sped up version has its own timings: only an entry of the same kind and the same length fits
+    static readonly Regex Slow = new(@"slowed|reverb|замедл", RegexOptions.IgnoreCase), Fast = new(@"sped ?up|speed ?up|nightcore|ускор", RegexOptions.IgnoreCase);
+    static int Tempo(string t) => Fast.IsMatch(t) ? 1 : Slow.IsMatch(t) ? -1 : 0;
+    static string Bare(string t) { t = Regex.Replace(t, @"\(.*?\)|\[.*?\]", " "); var m = Regex.Match(t, @"[\s\-–—|+/,&]*\b((super|ultra|extra|perfectly|best part) *)*(slowed|reverb|sped ?up|speed ?up|nightcore|замедл|ускор).*$", RegexOptions.IgnoreCase); return (m.Success && m.Index > 0 ? t[..m.Index] : t).Trim(); }
     public record Line(double t, string text);
     record Cand(int id, string track, string artist, double duration, string? synced, string? plain, bool instrumental);
 
@@ -31,8 +48,8 @@ static class Lyrics
         var tr = Norm(r.track); var all = Norm(r.artist + " " + r.track);
         double sc = tr == tn ? 3 : (tr.StartsWith(tn) || tr.EndsWith(tn)) ? 2.2 : all.Contains(tn) ? 1.6 : -99;
         bool artistOk = an != "" && all.Contains(an);
-        // без совпадения исполнителя годится только точное попадание в длину и достаточно длинное название
-        if (sc > -50 && !artistOk && !(endSec > 0 && r.duration > 0 && Math.Abs(r.duration - endSec) < 2.5 && tn.Length >= 8)) return -99;
+        // без совпадения исполнителя годится только точное попадание в длину, достаточно длинное название и похожее имя (другим алфавитом)
+        if (sc > -50 && !artistOk && !(endSec > 0 && r.duration > 0 && Math.Abs(r.duration - endSec) < 2.5 && tn.Length >= 8 && Alike(r.artist, an))) return -99;
         if (artistOk) sc += 2;
         if (endSec > 0 && r.duration > 0) { var d = Math.Abs(r.duration - endSec); sc += d < 2.5 ? 4 : d < 6 ? 1.5 : (d > 15 && !artistOk) ? -3 : 0; }
         if (cyr && !Regex.IsMatch((r.synced ?? r.plain ?? "")[..Math.Min(600, (r.synced ?? r.plain ?? "").Length)], "[а-яё]", RegexOptions.IgnoreCase)) sc -= 4;
@@ -111,25 +128,29 @@ static class Lyrics
     }
 
     // Возвращает путь к файлу с текстом либо "" (нет текста). null — база не ответила (повторить позже).
-    public static async Task<string?> Find(string title, string artist, Func<double> endSec)
+    // end: длина, по которой выбран текст; 0 — плеер её не сообщил, -1 — текст из кэша. again: искать, даже если текст уже есть в кэше.
+    public static async Task<(string? path, double end)> Find(string title, string artist, Func<double> endSec, bool again = false)
     {
         Directory.CreateDirectory(Dir); title = Cut(title ?? ""); artist = Cut(artist ?? "");
         var key = Norm(artist) + "|" + Norm(title);
-        var cp = CachePath(key);
+        var cp = CachePath(key); string old = "";
         if (File.Exists(cp))
         {
             var age = DateTime.Now - File.GetLastWriteTime(cp);
             using var doc = JsonDocument.Parse(File.ReadAllText(cp));
             bool empty = doc.RootElement.GetProperty("lines").GetArrayLength() == 0;
-            if (!empty || age.TotalHours < 24) { Log($"текст: из кэша ({(empty ? "нет" : "есть")})"); return empty ? "" : cp; }
+            // before 0.6.1 a text could be chosen by the length of the previous song or by the title alone: such doubtful ones are looked for once more
+            bool doubt = !doc.RootElement.TryGetProperty("end", out _) && (empty || Regex.Match(doc.RootElement.GetProperty("src").GetString() ?? "", @"оценка (\d+)") is { Success: true } sc && int.Parse(sc.Groups[1].Value) < 9);
+            if (!empty) old = cp; if (!again && !doubt && (!empty || age.TotalHours < 24)) { Log($"текст: из кэша ({(empty ? "нет" : "есть")})"); return (empty ? "" : cp, -1); }
         }
-        if (Regex.IsMatch(title, @"slowed|reverb|sped ?up|speed ?up|nightcore|замедл|ускор", RegexOptions.IgnoreCase)) { Log("текст: версия с изменённым темпом — не ищем"); return ""; }
-        var clean = Regex.Replace(title, @"\(.*?\)|\[.*?\]", "").Trim(); if (clean == "") clean = title;
+        int tempo = Tempo(title);
+        var clean = tempo != 0 ? Bare(title) : Regex.Replace(title, @"\(.*?\)|\[.*?\]", "").Trim(); if (clean == "") clean = title;
         var a1 = Regex.Split(artist ?? "", @",|&|feat\.?|ft\.?", RegexOptions.IgnoreCase)[0].Trim();
         var clean2 = Regex.Replace(Regex.Replace(clean, @"\s+[-–—|].*$", ""), @"\s+\d{1,2}$", "").Trim();
         var qs = new List<Dictionary<string, string>> {
             new() { ["track_name"] = clean, ["artist_name"] = a1 }, new() { ["q"] = a1 + " " + clean }, new() { ["track_name"] = clean } };
         if (clean2 != "" && clean2 != clean) { qs.Add(new() { ["track_name"] = clean2, ["artist_name"] = a1 }); qs.Add(new() { ["q"] = a1 + " " + clean2 }); }
+        if (tempo != 0) qs[2] = new() { ["q"] = a1 + " " + clean + (tempo > 0 ? " sped up" : " slowed") };
         var list = new Dictionary<int, Cand>(); int failed = 0;
         await Task.WhenAll(qs.Select(async q =>
         {
@@ -156,12 +177,14 @@ static class Lyrics
             }
             catch (Exception ex) { Interlocked.Increment(ref failed); Log("текст: запрос не удался: " + ex.Message); }
         }));
-        if (failed == qs.Count) return null;
-        // длину трека SMTC иногда сообщает с задержкой — ждём до 3 секунд
-        double end = endSec(); for (int i = 0; i < 6 && end <= 0; i++) { await Task.Delay(500); end = endSec(); }
+        if (failed == qs.Count) return (old != "" ? old : null, -1);
+        // длину трека SMTC иногда сообщает с задержкой — ждём до 6 секунд
+        double end = endSec(); for (int i = 0; i < 12 && end <= 0; i++) { await Task.Delay(500); end = endSec(); }
         string tn = Norm(clean), an = Norm(a1); bool cyr = Regex.IsMatch(clean, "[а-яё]", RegexOptions.IgnoreCase);
+        if (tempo != 0) list = list.Values.Where(r => Tempo(r.track) == tempo && end > 0 && Math.Abs(r.duration - end) < 2.5).ToDictionary(r => r.id, r => r with { track = Bare(r.track) });
+        // equal marks are common: the order must not depend on which answer came first, otherwise the same song gets other timings next time
         Cand? best = null; double bs = -99;
-        foreach (var r in list.Values) { var v = Score(r, tn, Norm(clean2), an, cyr, end); if (v > bs) { bs = v; best = r; } }
+        foreach (var r in list.Values.OrderBy(r => Math.Round(Math.Abs(r.duration - end))).ThenByDescending(r => (r.synced ?? r.plain ?? "").Count(c => c == '\n')).ThenBy(r => r.id)) { var v = Score(r, tn, Norm(clean2), an, cyr, end); if (v > bs) { bs = v; best = r; } }
         List<Line>? lines = null; bool approx = false; string why = "";
         if (best != null && bs >= (end > 0 ? 4.5 : 5))
         {
@@ -174,13 +197,13 @@ static class Lyrics
         if (lines != null && best != null && !approx)
         {
             var rivals = list.Values.Where(r => r.synced != null && (end <= 0 || r.duration <= 0 || Math.Abs(r.duration - end) <= 4)).Select(r => (r, sc: Score(r, tn, Norm(clean2), an, cyr, end)))
-                .Where(x => x.r.id == best.id || x.sc >= Math.Max(4.5, bs - 3)).OrderByDescending(x => x.r.id == best.id ? 99 : x.sc).Take(24).Select(x => (x.r.id, l: ParseLrc(x.r.synced!)!)).Where(x => x.l != null).ToList();
+                .Where(x => x.r.id == best.id || x.sc >= Math.Max(4.5, bs - 3)).OrderByDescending(x => x.r.id == best.id ? 99 : x.sc).ThenBy(x => x.r.id).Take(24).Select(x => (x.r.id, l: ParseLrc(x.r.synced!)!)).Where(x => x.l != null).ToList();
             var (id, l, note) = Agree(rivals); if (l != null) { lines = l; ver = id; why += note; }
         }
         Log("текст: " + why);
-        if (lines == null && failed > 0) return null;   // part of the requests failed: ask again later instead of remembering "no lyrics"
-        File.WriteAllText(cp, JsonSerializer.Serialize(new { key, approx, src = why, ver, lines = (lines ?? new()).Select(l => new { t = l.t, text = l.text }) }));
-        return lines == null ? "" : cp;
+        if (lines == null && failed > 0) return (null, end);   // part of the requests failed: ask again later instead of remembering "no lyrics"
+        File.WriteAllText(cp, JsonSerializer.Serialize(new { key, approx, src = why, ver, end, lines = (lines ?? new()).Select(l => new { t = l.t, text = l.text }) }));
+        return (lines == null ? "" : cp, end);
     }
 }
 

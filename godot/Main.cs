@@ -181,6 +181,22 @@ public partial class Main : Control
         prevMix = prevTex != null ? 1f : 0f;
     }
 
+    // a cover for a song without one: two soft colours of its own and a note, always the same for the same song
+    static Image MadeCover(string name)
+    {
+        uint h = 2166136261; foreach (var c in name) h = (h ^ c) * 16777619; h ^= h >> 15; float hue = h % 360 / 360f, turn = 0.10f + (h / 360 % 100) / 100f * 0.14f; const int N = 320;
+        Color a = Color.FromHsv(hue, 0.62f, 0.80f), b = Color.FromHsv((hue + turn) % 1, 0.75f, 0.34f), ink = new(1, 1, 1); var img = Image.CreateEmpty(N, N, false, Image.Format.Rgb8);
+        float Cap(float x, float y, float x0, float y0, float x1, float y1, float r) { float dx = x1 - x0, dy = y1 - y0, t = Mathf.Clamp(((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy), 0, 1); return MathF.Sqrt((x - x0 - dx * t) * (x - x0 - dx * t) + (y - y0 - dy * t) * (y - y0 - dy * t)) - r; }
+        float Head(float x, float y, float cx, float cy) { x -= cx; y -= cy; float u = x * 0.94f - y * 0.34f, v = x * 0.34f + y * 0.94f; return (MathF.Sqrt(u * u / 1.7f + v * v) - 0.052f) * 1.1f; }
+        for (int py = 0; py < N; py++) for (int px = 0; px < N; px++)
+        {
+            float x = (px + 0.5f) / N, y = (py + 0.5f) / N, g = Mathf.Clamp((x * 0.35f + y * 0.9f) / 1.25f, 0, 1), glow = MathF.Exp(-((x - 0.25f) * (x - 0.25f) + (y - 0.15f) * (y - 0.15f)) * 5) * 0.22f;
+            float d = MathF.Min(MathF.Min(Head(x, y, 0.385f, 0.655f), Head(x, y, 0.625f, 0.605f)), MathF.Min(MathF.Min(Cap(x, y, 0.442f, 0.64f, 0.442f, 0.36f, 0.011f), Cap(x, y, 0.682f, 0.59f, 0.682f, 0.31f, 0.011f)), Cap(x, y, 0.442f, 0.375f, 0.682f, 0.325f, 0.026f)));
+            var col = a.Lerp(b, g * g * (3 - 2 * g)).Lerp(ink, glow); img.SetPixel(px, py, col.Lerp(ink, 0.82f * Mathf.Clamp(0.5f - d * N, 0, 1)));
+        }
+        return img;
+    }
+
     // Only the bridge that started this program is listened to: it passes a random key and the port in the environment.
     // File names from packets are used without their folder, so a packet can never make the program open a file somewhere else (or on a network share).
     string key = ""; int badPackets; static readonly string DataDir = System.IO.Path.GetDirectoryName(Dp)!;
@@ -244,10 +260,11 @@ public partial class Main : Control
             lastCoverVer = cv; var path = Own(S("cover"), DataDir, @"^cover[01]\.img\z");
             if (path != "" && System.IO.File.Exists(path) && new System.IO.FileInfo(path).Length <= 12_000_000)
             {
-                var bytes = System.IO.File.ReadAllBytes(path); var img = new Image(); if (!SaneImage(bytes)) { GD.Print("cover: unknown format or too large"); return; }
-                var err = bytes[0] == 0x89 ? img.LoadPngFromBuffer(bytes) : img.LoadJpgFromBuffer(bytes);
-                if (err == Error.Ok) SetCover(img);
+                var bytes = System.IO.File.ReadAllBytes(path); var img = new Image(); var err = Error.Unavailable;
+                if (SaneImage(bytes)) err = bytes[0] == 0x89 ? img.LoadPngFromBuffer(bytes) : img.LoadJpgFromBuffer(bytes); else GD.Print("cover: unknown format or too large");
+                SetCover(err == Error.Ok ? img : MadeCover(curArtist + curTitle));
             }
+            else if (curTex != null || cv > 0) SetCover(MadeCover(curArtist + curTitle));   // the player has no cover for this song: the old one must not stay
         }
     }
 
@@ -265,7 +282,7 @@ public partial class Main : Control
         double nowU = Time.GetUnixTimeFromSystem() * 1000, cp = playing ? posS + Math.Max(0, nowU - posAtMs) / 1000.0 : posS; if (endS > 0) cp = Math.Min(cp, endS);
         if (!demo && Time.GetTicksMsec() > settingsAt) { settingsAt = Time.GetTicksMsec() + 2000; LoadSettings(); }
         dock.Cur = cp; dock.End = endS;
-        learnedCur = Mathf.MoveToward(learnedCur, learned, dt * 0.25f); cp += engine.Aligned ? 0 : hasLearned ? -learnedCur : textLead;   // общий сдвиг из настроек: больше нуля — текст раньше
+        learnedCur = Mathf.MoveToward(learnedCur, learned, dt * 0.25f); cp += engine.Aligned ? 0 : hasLearned ? -learnedCur : textLead - engine.Lag;   // общий сдвиг из настроек: больше нуля — текст раньше
         double nudge = songOffsets.TryGetValue(NudgeKey, out var nv) ? nv : 0;
         cp -= nudge; dock.Offset = nudge; engine.Update(cp); FeedLayers(dt);
         tone += ((engine.Lines != null && style == "poster" ? 1f : 0f) - tone) * Math.Min(1f, dt * 2f);

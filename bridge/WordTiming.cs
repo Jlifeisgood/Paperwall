@@ -70,13 +70,13 @@ static class WordTiming
             long now = Now();
             if (k != key)
             {
-                Send(true); first = first && key == ""; key = k; app = player; changedAt = now; at = 0; len = 0; wr = -1; head = 0; lyr = ""; needed = true; sure = false; wantMid = true; midAt = 35; sentSec = 0; lineT.Clear();
+                Send(true); first = first && key == ""; key = k; app = player; changedAt = now; at = 0; len = 0; wr = -1; head = 0; lyr = ""; needed = true; sure = false; wantMid = true; midAt = 25; run++; sentSec = 0; lineT.Clear();
             }
             if (len == 0 || songEnd > 30 && Math.Abs(songEnd - end) > 2) { end = songEnd; Resize(); }   // players report the length not at once and not always the same
             // a player may first report the time of the previous song: what was written by it is thrown away
             if (at != 0 && Math.Abs((pAt - p * 1000) - (at - pos * 1000)) > 150 && now - changedAt < 6000) { Array.Clear(cov); wr = -1; }
             // a seek is sometimes reported seconds later: what was written in between is in the wrong place
-            else if (at != 0 && Math.Abs((pAt - p * 1000) - (at - pos * 1000)) > 150 && head > 0 && Math.Abs(p + (play ? now - pAt : 0) / 1000.0 - head) > 1) { for (int f = (int)(Math.Max(0, head - 5.5) * 50); f <= head * 50 && f < cov.Length; f++) cov[f] = false; wr = -1; head = 0; }
+            else if (at != 0 && Math.Abs((pAt - p * 1000) - (at - pos * 1000)) > 150 && head > 0 && Math.Abs(p + (play ? now - pAt : 0) / 1000.0 - head) > 1) { for (int f = (int)(Math.Max(0, head - 5.5) * 50); f <= head * 50 && f < cov.Length; f++) cov[f] = false; wr = -1; head = 0; run++; }
             bool fresh = first || pAt >= changedAt - 3000; pos = p; at = pAt; if (play && !playing) pausedSince = 0; if (!play && playing) { pausedSince = now; wr = -1; }
             playing = play && fresh; lyrDone = done; if (lyrPath != lyr) { lyr = lyrPath; ReadState(); }
             if (done && lyr == "") needed = false;
@@ -84,7 +84,7 @@ static class WordTiming
             double cur = play ? p + (now - pAt) / 1000.0 : p;
             if (needed && lyr != "")
             {
-                double sec = Covered(); if (wantMid && !sure && sec >= midAt && lineT.Count(t => IsCov(t) && IsCov(t + 2.5)) >= 9) { if (Send(false)) midAt = sec * 2 + 10; if (midAt > 200) wantMid = false; }
+                double sec = Covered(); if (wantMid && !sure && sec >= midAt && lineT.Count(t => IsCov(t) && IsCov(t + 2.5)) >= 4) { if (Send(false)) midAt = sec + 18; if (midAt > 240) wantMid = false; }
                 if (end > 0 && cur > end - 1.2 && play) Send(true); else if (pausedSince != 0 && now - pausedSince > 20000) { Send(true); pausedSince = 0; }
             }
         }
@@ -97,6 +97,7 @@ static class WordTiming
         int n = end is > 30 and < 900 ? (int)((end + 1) * Hz) : 0; if (n == len) return; len = n; wr = -1; if (n == 0) return;
         if (buf.Length < n) { buf = new short[n]; cov = new bool[n / Fr + 1]; } else Array.Clear(cov);
     }
+    static int run;   // number of this listening: what the network has already found in it is kept in a file
     static bool IsCov(double t) { int i = (int)(t * 50); return i >= 0 && i < cov.Length && i * Fr < len && cov[i]; }
     public static string State { get { lock (gate) return $"heard {Covered():0} s of {end:0}, lines {lineT.Count(t => IsCov(t) && IsCov(t + 2.5))}/{lineT.Count}, needed {needed}, playing {playing}, checked {sure}, recording {cap != null}"; } }
     static double Covered() { int n = 0, m = Math.Min(cov.Length, len / Fr); for (int i = 0; i < m; i++) if (cov[i]) n++; return n / 50.0; }
@@ -110,6 +111,7 @@ static class WordTiming
             var w = WordsFile(lyr); if (!File.Exists(w)) return; using var j = JsonDocument.Parse(File.ReadAllText(w)); var r = j.RootElement;
             if (r.GetProperty("ver").GetInt64() != d.RootElement.GetProperty("ver").GetInt64()) return;
             sure = r.GetProperty("sure").GetBoolean(); int have = r.GetProperty("lines").EnumerateArray().Count(l => l.ValueKind == JsonValueKind.Object);
+            if (r.GetProperty("v").GetInt32() < 2) return;   // older files are measured again
             if (r.GetProperty("full").GetInt32() >= 2 || have >= lineT.Count * 0.95) needed = false;   // nothing more to learn
         }
         catch (Exception e) { Program.Log("words: " + e.Message); }
@@ -152,12 +154,17 @@ static class WordTiming
         {
             Directory.CreateDirectory(Tmp); string id = Guid.NewGuid().ToString("N"), pcm = Path.Combine(Tmp, id + ".pcm"), jf = Path.Combine(Tmp, id + ".json"), wf = WordsFile(lyr); var by = new byte[len * 2];
             foreach (var x in r) { int a = (int)(x[0] * Hz), n = Math.Min((int)(x[1] * Hz), len) - a; Buffer.BlockCopy(buf, a * 2, by, a * 2, n * 2); }
-            File.WriteAllBytes(pcm, by); File.WriteAllText(jf, JsonSerializer.Serialize(new { pcm, ranges = r, lyrics = lyr, words = wf }));
+            File.WriteAllBytes(pcm, by); File.WriteAllText(jf, JsonSerializer.Serialize(new { pcm, ranges = r, lyrics = lyr, words = wf, em = Path.Combine(Tmp, $"heard{run}.em") }));
             sentSec = sec; var j = new Job(key, pcm, jf, wf);
             lock (queue) { if (!final) queue.AddFirst(j); else queue.AddLast(j); while (queue.Count > 4) { var old = queue.First!.Value; queue.RemoveFirst(); Clean(old); } }
             return true;
         }
         catch (Exception e) { Program.Log("words: " + e.Message); return false; }
+    }
+    static int swept;
+    static void Sweep()
+    {
+        int now = run; if (now == swept) return; swept = now; try { foreach (var f in Directory.GetFiles(Tmp, "heard*.em")) if (Path.GetFileName(f) != $"heard{now}.em") File.Delete(f); } catch { }
     }
     static void Clean(Job j) { foreach (var f in new[] { j.Pcm, j.File, j.File + ".log" }) try { File.Delete(f); } catch { } }
 
@@ -169,7 +176,7 @@ static class WordTiming
         int fails = 0; bool waited = false;
         while (true)
         {
-            Thread.Sleep(1000); Job? j = null; lock (queue) { if (queue.Count > 0) j = queue.First!.Value; } if (j == null) continue;
+            Thread.Sleep(1000); Job? j = null; lock (queue) { if (queue.Count > 0) j = queue.First!.Value; } if (j == null) { Sweep(); continue; }
             if (Program.RealGame() || FreeGb() < 2.5) { if (!waited) { waited = true; Program.Log("words: waiting (a game or little free memory)"); } continue; }
             waited = false; lock (queue) if (!queue.Remove(j)) continue;   // cancelled meanwhile
             try

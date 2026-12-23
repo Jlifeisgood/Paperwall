@@ -256,7 +256,7 @@ class Program
                 var p = ln.Split('|'); if (p.Length < 3 || ln.StartsWith("#")) continue;
                 double d = double.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture); string why = "";
                 Lyrics.Log = s => why = s;
-                var r = await Lyrics.Find(p[1], p[0], () => d);
+                var (r, _) = await Lyrics.Find(p[1], p[0], () => d);
                 res.Add($"{p[0]} — {p[1]} ({d}s)\t{(r == null ? "БАЗА НЕ ОТВЕТИЛА" : r == "" ? "текста нет" : "ЕСТЬ")}\t{why}");
             }
             File.WriteAllLines(args[1] + ".результат.txt", res); return;
@@ -306,9 +306,9 @@ class Program
             }
         });
         var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
-        Buttons.Log = Log; Buttons.Session = () => mgr.GetCurrentSession();
+        Buttons.Log = Log; Buttons.Session = () => Songs.Now;
         { var pb = System.Windows.Forms.Screen.PrimaryScreen!.Bounds; Buttons.Start(pb.X, pb.Y, pb.Width, pb.Height); Immersive.Primary = pb; }
-        string lyrPath = ""; int lyrVer = 0; bool lyrDone = false; var clockFix = new PlayClock(); string lyrKey = ""; Lyrics.Log = Log; string lastWhy = ""; string lastKey = ""; string coverPath = ""; int coverVer = 0; bool lastGame = false; bool lastPlaying = false;
+        long songSeen = 0; double end1 = 0, end2 = 0, end3 = 0; string lyrPath = ""; int lyrVer = 0; bool lyrDone = false; var clockFix = new PlayClock(); string lyrKey = ""; Lyrics.Log = Log; string lastWhy = ""; string lastKey = ""; var cover = new CoverWatch(Dir) { Log = Log }; bool lastGame = false; bool lastPlaying = false;
         while (true)
         {
             try
@@ -317,33 +317,41 @@ class Program
                 if (game != lastGame) { Log(game ? "рабочий стол закрыт: пауза" + (debugLog ? " (" + gameWhy + ")" : "") : "рабочий стол виден: обои работают"); lastGame = game; }
                 if (!greeted && WallEnabled) { if (game) seenFor = 0; else Greet(udp); }
                 object msg;
-                var s = mgr.GetCurrentSession();
-                if (s == null) { Immersive.Playing = false; WordTiming.Gone(); }
-                if (s == null) msg = new { key = Key, game, has = false, cpu = Cpu.Percent, imm = Immersive.IsHidden, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City };
+                var (s, p, blank) = await Songs.Pick(mgr);
+                // between two songs a player may give no name for a moment: the old song stays on the screen
+                if (s == null && blank && lastKey != "" && Environment.TickCount64 - songSeen < 2500) { await Task.Delay(250); continue; }
+                Songs.Now = s;
+                if (s == null) { Immersive.Playing = false; WordTiming.Gone(); lastKey = CurrentArtist = CurrentTitle = ""; }
+                if (s == null || p == null) msg = new { key = Key, game, has = false, cpu = Cpu.Percent, imm = Immersive.IsHidden, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City };
                 else
                 {
-                    var p = await s.TryGetMediaPropertiesAsync();
                     var t = s.GetTimelineProperties();
                     var st = s.GetPlaybackInfo().PlaybackStatus;
                     bool playing = st == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                    var key = $"{p.Artist}|{p.Title}"; if (key.Length > 600) key = key[..600];
+                    var key = $"{p.Artist}|{p.Title}"; if (key.Length > 600) key = key[..600]; songSeen = Environment.TickCount64;
                     if (key != lastKey)
                     {
-                        lastKey = key; CurrentArtist = p.Artist ?? ""; CurrentTitle = p.Title ?? ""; lyrDone = false; lyrPath = ""; lyrVer++; { var k = key; var ti = p.Title; var ar = p.Artist; var s2 = s; Task.Run(async () => { for (int tr = 0; tr < 4; tr++) { string? r = null; try { r = await Lyrics.Find(ti, ar, () => { try { return s2.GetTimelineProperties().EndTime.TotalSeconds; } catch { return 0; } }); } catch (Exception e) { Log("текст: ошибка " + e.Message); } if (lastKey != k) return; if (r != null) { lyrPath = r; lyrDone = true; lyrVer++; return; } await Task.Delay(20000); if (lastKey != k) return; } }); } Log($"трек: {p.Artist} — {p.Title}, {t.EndTime:mm\\:ss}");
-                        if (p.Thumbnail != null)
+                        lastKey = key; CurrentArtist = p.Artist ?? ""; CurrentTitle = p.Title ?? ""; lyrDone = false; lyrPath = ""; lyrVer++; { var k = key; var ti = p.Title; var ar = p.Artist; var s2 = s; var len = new SongEnd(end3, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                        double End() { try { var x = s2.GetTimelineProperties(); return len.Read(x.EndTime.TotalSeconds, x.LastUpdatedTime.ToUnixTimeMilliseconds(), DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()); } catch { return 0; } }
+                        Task.Run(async () =>
                         {
-                            try
+                            for (int tr = 0; tr < 4; tr++)
                             {
-                                using var rs = await p.Thumbnail.OpenReadAsync(); if (rs.Size is 0 or > 12_000_000) throw new Exception($"size {rs.Size}");
-                                var buf = new byte[rs.Size]; using var rd = new DataReader(rs);
-                                await rd.LoadAsync((uint)rs.Size); rd.ReadBytes(buf);
-                                coverVer++; coverPath = Path.Combine(Dir, $"cover{coverVer % 2}.img");
-                                File.WriteAllBytes(coverPath, buf); Log($"обложка: {buf.Length} байт");
+                                string? r = null; double used = -1; try { (r, used) = await Lyrics.Find(ti, ar, End); } catch (Exception e) { Log("текст: ошибка " + e.Message); } if (lastKey != k) return;
+                                if (r != null)
+                                {
+                                    lyrPath = r; lyrDone = true; lyrVer++; if (used != 0) return;
+                                    // chosen without the length: once it is known, choose again
+                                    for (int i = 0; i < 40 && End() <= 0; i++) { await Task.Delay(500); if (lastKey != k) return; }
+                                    if (End() <= 0) return; try { (r, _) = await Lyrics.Find(ti, ar, End, true); } catch { return; } if (lastKey == k && r != null) { lyrPath = r; lyrVer++; } return;
+                                }
+                                await Task.Delay(20000); if (lastKey != k) return;
                             }
-                            catch (Exception e) { Log("обложка: ошибка " + e.Message); coverPath = ""; }
-                        }
-                        else coverPath = "";
+                        }); } Log($"трек: {p.Artist} — {p.Title}, {t.EndTime:mm\\:ss}");
+                        cover.Song(Environment.TickCount64 / 1000.0);
                     }
+                    { double tc = Environment.TickCount64 / 1000.0; if (cover.Due(tc)) { byte[]? img = null; try { img = await CoverWatch.Read(p.Thumbnail); } catch (Exception e) { Log("обложка: ошибка " + e.Message); } cover.Take(img, tc); } }
+                    end3 = end2; end2 = end1; end1 = t.EndTime.TotalSeconds;   // the length as it was a second before the song changed
                     Immersive.Playing = playing; if (playing != lastPlaying) { Log(playing ? "музыка играет" : "музыка на паузе"); lastPlaying = playing; }
                     var (posNow, posAtNow) = clockFix.Update(key, t.Position.TotalSeconds, t.LastUpdatedTime.ToUnixTimeMilliseconds(), playing);
                     if (WordTiming.TakeChanged(key) | ReloadLyrics) { ReloadLyrics = false; lyrVer++; }
@@ -352,7 +360,7 @@ class Program
                     {
                         key = Key, game, has = true, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, app = s.SourceAppUserModelId, title = p.Title, artist = p.Artist, album = p.AlbumTitle,
                         pos = posNow, posAt = posAtNow, lyr = lyrPath, words = WordTiming.Enabled, lyrVer, lyrDone, end = t.EndTime.TotalSeconds, playing,
-                        cover = coverPath, coverVer, cpu = Cpu.Percent, imm = Immersive.IsHidden, at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                        cover = cover.Path, coverVer = cover.Ver, cpu = Cpu.Percent, imm = Immersive.IsHidden, at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     };
                 }
                 var b = JsonSerializer.SerializeToUtf8Bytes(msg);

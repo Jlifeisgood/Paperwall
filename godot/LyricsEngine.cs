@@ -13,11 +13,28 @@ public class LyricsEngine
     string schedKey = ""; int schedN; double schedLast; long schedOnset;
     public double LastReveal; public long Ver; double rate = 4.5;   // Ver: LRCLIB id of the chosen version; rate: syllables per second of this song
     public bool Aligned;   // the times were checked against the sound: no other corrections are needed
+    // Lyrics of the base are usually a little ahead of the voice (0.07-0.35 s in all measured songs). Until a song is measured, the usual lag of the measured ones is used.
+    public double Lag; static readonly System.Text.RegularExpressions.Regex Head = new("\"off\":(-?[0-9.]+),\"sure\":true");
+    static double UsualLag(string dir)
+    {
+        var v = new List<double> { 0.13, 0.13, 0.13 };
+        try
+        {
+            var buf = new char[200];
+            foreach (var f in new System.IO.DirectoryInfo(dir).GetFiles("*.words.json").OrderByDescending(f => f.LastWriteTimeUtc).Take(40))
+            {
+                using var r = new System.IO.StreamReader(f.FullName); var m = Head.Match(new string(buf, 0, r.ReadBlock(buf, 0, buf.Length)));
+                if (m.Success && double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var o) && Math.Abs(o) < 0.6) v.Add(o);   // more is another cut of the song
+            }
+        }
+        catch { }
+        v.Sort(); return Math.Clamp(v[v.Count / 2], 0, 0.3);
+    }
     // keep: the same song gets better times while it plays, the line on the screen must not jump
     public void Load(string path, bool words = false, bool keep = false)
     {
         var shown = keep ? Current : null; int shownIdx = Idx;
-        Lines = null; Idx = -2; Ver = 0; Aligned = false;
+        Lines = null; Idx = -2; Ver = 0; Aligned = false; Lag = 0;
         if (path == "" || !System.IO.File.Exists(path) || new System.IO.FileInfo(path).Length > 1_000_000) return;
         var d = Json.ParseString(System.IO.File.ReadAllText(path)).AsGodotDictionary();
         Approx = d["approx"].AsBool();
@@ -26,6 +43,7 @@ public class LyricsEngine
         if (d.ContainsKey("ver")) Ver = d["ver"].AsInt64();
         if (l.Count <= 3) return;
         Lines = l; rate = SongRate(l); if (words && !Approx) try { Exact(System.IO.Path.ChangeExtension(path, null) + ".words.json", l); } catch (Exception e) { GD.Print("words: " + e.Message); }
+        if (!Aligned && !Approx) { Lag = UsualLag(System.IO.Path.GetDirectoryName(path)!); GD.Print($"lyrics: not measured yet, usual lag {Lag:0.00} s"); }
         if (shown != null && shownIdx < l.Count && l[shownIdx].Text == shown.Text) { var n = l[shownIdx]; n.T = shown.T; n.Words = shown.Words; n.Timed = shown.Timed; Idx = shownIdx; }
     }
 
@@ -38,7 +56,7 @@ public class LyricsEngine
         for (int i = 0; i < l.Count; i++)
         {
             l[i].T += off; if (a[i].VariantType != Variant.Type.Dictionary) continue; var t = a[i].AsGodotDictionary()["t"].AsGodotArray().Select(x => x.AsDouble()).ToArray();
-            if (t.Length == 0 || t.Length != Split(l[i].Text).Length) continue; at[i] = t; l[i].T = t[0] - 0.06; l[i].Timed = true; pattern[l[i].Text.ToLowerInvariant()] = t;
+            if (t.Length == 0 || t.Length != Split(l[i].Text).Length || d["v"].AsInt32() < 2 && t[0] < l[i].T - 0.5) continue; at[i] = t; l[i].T = t[0] - 0.06; l[i].Timed = true; pattern[l[i].Text.ToLowerInvariant()] = t;
         }
         // the lines between the found ones only moved by the common offset: keep the order
         for (int i = 1; i < l.Count; i++) { double min = at[i - 1] != null ? at[i - 1][^1] + 0.15 : l[i - 1].T + 0.05; if (l[i].T < min) l[i].T = min; }
