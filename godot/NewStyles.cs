@@ -38,12 +38,18 @@ public abstract partial class LineStyle : StyleBase
 public partial class NeonLayer : LineStyle
 {
     Font font;
-    public override void _Ready() { base._Ready(); font = MakeFont(700, "Segoe Script", "Segoe Print", "Segoe UI"); }
+    public override void _Ready()
+    {
+        base._Ready(); font = MakeFont(700, "Segoe Script", "Segoe Print", "Segoe UI");
+        Still.Add(this, true, c =>
+        {   // the wall
+            float W = c.Size.X, H = c.Size.Y, bh = H / 18; c.DrawRect(new Rect2(0, 0, W, H), new Color(0.018f, 0.016f, 0.03f, 0.74f));
+            for (int r = 0; r < 18; r++) { c.DrawLine(new Vector2(0, r * bh), new Vector2(W, r * bh), new Color(1, 1, 1, 0.028f), 2); for (float x = r % 2 * bh * 1.2f; x < W; x += bh * 2.4f) c.DrawLine(new Vector2(x, r * bh), new Vector2(x, (r + 1) * bh), new Color(1, 1, 1, 0.022f), 2); }
+        });
+    }
     public override void _Draw()
     {
-        if (Engine?.Lines == null) return; int upto = Follow(); float W = Size.X, H = Size.Y, bh = H / 18;
-        DrawRect(new Rect2(0, 0, W, H), new Color(0.018f, 0.016f, 0.03f, 0.74f));
-        for (int r = 0; r < 18; r++) { DrawLine(new Vector2(0, r * bh), new Vector2(W, r * bh), new Color(1, 1, 1, 0.028f), 2); for (float x = r % 2 * bh * 1.2f; x < W; x += bh * 2.4f) DrawLine(new Vector2(x, r * bh), new Vector2(x, (r + 1) * bh), new Color(1, 1, 1, 0.022f), 2); }
+        if (Engine?.Lines == null) return; int upto = Follow(); float W = Size.X, H = Size.Y;
         if (Cur == null) return;
         var words = Cur.Select(w => w.Text).ToList(); var (fs, at, wd) = Wrap(font, words, MathF.Round(H * 0.125f), W * 0.8f, 3); float lh = fs * 1.42f, y0 = H * 0.45f - (wd.Count - 1) * lh / 2 + fs * 0.3f;
         var alt = Mono ? new Color(0.75f, 0.85f, 1f) : Color.FromHsv((Neon.H + 0.38f) % 1f, 0.85f, 1f); var tube = LineNo % 2 == 0 ? alt : Mono ? Colors.White : Color.FromHsv(Neon.H, 0.85f, 1f);
@@ -97,16 +103,25 @@ public partial class KaraokeLayer : LineStyle
 // ---------- vinyl: a record turns next to its sleeve, lyrics on the right; works without lyrics too ----------
 public partial class VinylLayer : LineStyle
 {
-    Font font; float rot, spin, slide; string song = "";
-    public override void _Ready() { base._Ready(); font = MakeFont(700, "Segoe UI Variable Display", "Segoe UI"); }
+    Font font; float rot, spin, slide; string song = ""; Still record;
+    static float Radius(float H) => H * 0.42f * 0.485f;
+    public override void _Ready()
+    {
+        base._Ready(); font = MakeFont(700, "Segoe UI Variable Display", "Segoe UI"); Still.Add(this, true, c => c.DrawRect(new Rect2(0, 0, c.Size.X, c.Size.Y), new Color(0, 0, 0, 0.16f)));
+        record = Still.Add(this, true, c =>
+        {   // the disc with its grooves, moved as a whole
+            float H = Size.Y, r = Radius(H); var d = Vector2.Zero;
+            c.DrawCircle(d + new Vector2(0, H * 0.012f), r * 1.03f, new Color(0, 0, 0, 0.35f), true, -1, true); c.DrawCircle(d, r, new Color(0.035f, 0.035f, 0.042f), true, -1, true);
+            for (int g = 0; g < 13; g++) c.DrawArc(d, r * (0.42f + g * 0.043f), 0, Mathf.Tau, 72, new Color(1, 1, 1, g % 4 == 0 ? 0.075f : 0.035f), 1, true);
+        });
+        record.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft); Resized += record.QueueRedraw;
+    }
     public override void _Draw()
     {
         int upto = Follow(); float W = Size.X, H = Size.Y; if (SongKey != song) { song = SongKey; slide = 0; }
         bool lyr = Engine?.Lines != null; slide += (1 - slide) * (1 - MathF.Exp(-Dt * 2.2f)); spin += ((Playing ? 1 : 0) - spin) * (1 - MathF.Exp(-Dt * 2)); rot = (rot + Dt * 1.9f * spin) % Mathf.Tau;
-        DrawRect(new Rect2(0, 0, W, H), new Color(0, 0, 0, 0.16f));
-        float s = H * 0.42f, r = s * 0.485f; var o = new Vector2(W * (lyr ? 0.22f : 0.26f), H * 0.43f); var d = o + new Vector2(s * (0.08f + 0.47f * slide), 0);
-        DrawCircle(d + new Vector2(0, H * 0.012f), r * 1.03f, new Color(0, 0, 0, 0.35f), true, -1, true); DrawCircle(d, r, new Color(0.035f, 0.035f, 0.042f), true, -1, true);
-        for (int g = 0; g < 13; g++) DrawArc(d, r * (0.42f + g * 0.043f), 0, Mathf.Tau, 72, new Color(1, 1, 1, g % 4 == 0 ? 0.075f : 0.035f), 1, true);
+        float s = H * 0.42f, r = Radius(H); var o = new Vector2(W * (lyr ? 0.22f : 0.26f), H * 0.43f); var d = o + new Vector2(s * (0.08f + 0.47f * slide), 0);
+        record.Position = d;
         for (int g = 0; g < 4; g++) for (int q = 0; q < 2; q++) { float an = -0.75f + q * MathF.PI, w = 0.36f - g * 0.08f; DrawArc(d, r * 0.68f, an - w, an + w, 24, new Color(1, 1, 1, 0.022f + 0.012f * Beat), r * 0.54f, true); }
         Ui.Disc(this, Cover, d, r * 0.36f, rot, 1); DrawCircle(d, r * 0.035f, new Color(0.02f, 0.02f, 0.03f), true, -1, true);
         var sl = new Rect2(o - new Vector2(s, s) / 2, new Vector2(s, s)); Ui.Pill(this, sl, new Color(0, 0, 0, 0.4f), H * 0.02f, null, (int)(H * 0.022f), 0.45f); Ui.Cover(this, Cover, sl, H * 0.02f, 1);
@@ -130,7 +145,7 @@ public partial class VinylLayer : LineStyle
 public partial class TerminalLayer : LineStyle
 {
     Font font;
-    public override void _Ready() { base._Ready(); font = MakeFont(600, "Cascadia Mono", "Consolas", "Courier New"); }
+    public override void _Ready() { base._Ready(); font = MakeFont(600, "Cascadia Mono", "Consolas", "Courier New"); Still.Add(this, false, c => { float W = c.Size.X, H = c.Size.Y, u = H / 1080; for (float sy = 0; sy < H; sy += 4 * u) c.DrawRect(new Rect2(0, sy, W, 1.4f * u), new Color(0, 0, 0, 0.16f)); }); }
     static string Clock(double t) => $"{(int)(t / 60):00}:{(int)(t % 60):00}";
     public override void _Draw()
     {
@@ -150,7 +165,6 @@ public partial class TerminalLayer : LineStyle
         }
         else y = bottom;
         float hs = MathF.Round(H * 0.026f), al = 0.62f; for (int i = Engine.Idx - (Engine.Current != null && Cur != null && Engine.Current.Text != "" ? 1 : 0); i >= 0 && y > box.Position.Y + 120 * u; i--) { var l = Engine.Lines[i]; if (l.Text == "" || Cur != null && l.Words == Cur) continue; T(font, Ui.Fit(font, $"[{Clock(l.T)}] {l.Text}", hs, mw), hs, new Vector2(x0, y), Ui.A(g, al)); y -= hs * 1.6f; al *= 0.86f; }
-        for (float sy = 0; sy < H; sy += 4 * u) DrawRect(new Rect2(0, sy, W, 1.4f * u), new Color(0, 0, 0, 0.16f));
         float sweep = (float)(Now * 0.00012 % 1.3 - 0.15) * H; DrawRect(new Rect2(0, sweep, W, H * 0.09f), Ui.A(g, 0.018f));
     }
 }
@@ -158,7 +172,7 @@ public partial class TerminalLayer : LineStyle
 // ---------- pulse: a ring of spectrum bars around the cover, the line below; works without lyrics too ----------
 public partial class PulseLayer : LineStyle
 {
-    Font font; float rot;
+    Font font; float rot; readonly Vector2[] ray = new Vector2[192]; readonly Color[] rayC = new Color[96];
     public override void _Ready() { base._Ready(); font = MakeFont(800, "Segoe UI Variable Display", "Segoe UI"); }
     public override void _Draw()
     {
@@ -168,8 +182,9 @@ public partial class PulseLayer : LineStyle
         for (int i = 0; i < 96; i++)
         {
             int m = i < 48 ? i : 95 - i; float b = m / 47f * 29, f = b - (int)b, v = Mathf.Lerp(Bands[(int)b], Bands[Math.Min(31, (int)b + 1)], f), an = i / 96f * Mathf.Tau - MathF.PI / 2 + rot; var dir = new Vector2(MathF.Cos(an), MathF.Sin(an));
-            DrawLine(c + dir * r * 1.09f, c + dir * (r * 1.12f + H * 0.115f * v), Ui.A(acc.Lerp(Colors.White, v * 0.5f), 0.55f + 0.45f * v), H * 0.0048f, true);
+            ray[i * 2] = c + dir * r * 1.09f; ray[i * 2 + 1] = c + dir * (r * 1.12f + H * 0.115f * v); rayC[i] = Ui.A(acc.Lerp(Colors.White, v * 0.5f), 0.55f + 0.45f * v);
         }
+        DrawMultilineColors(ray, rayC, H * 0.0048f, true);
         Ui.Disc(this, Cover, c, r, 0, 1); DrawArc(c, r, 0, Mathf.Tau, 72, new Color(1, 1, 1, 0.3f), 2, true);
         if (!lyr)
         {

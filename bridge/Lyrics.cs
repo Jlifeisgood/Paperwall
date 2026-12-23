@@ -7,7 +7,9 @@ using System.Text.RegularExpressions;
 // Поиск текста песни в LRCLIB. Результат кладётся в файл-кэш: %LOCALAPPDATA%\Pepel\lyrics\<hash>.json
 static class Lyrics
 {
-    static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    static readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
+    // anyone can add lyrics to the base: sizes are limited, otherwise one bad entry could take all the memory
+    const int MaxLines = 600, MaxChars = 300, MaxText = 120_000; static string Cut(string s) => s.Length > MaxChars ? s[..MaxChars] : s;
     static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Pepel", "lyrics");
     public static Action<string> Log = _ => { };
 
@@ -41,13 +43,17 @@ static class Lyrics
     static readonly Regex Note = new(@"^\W*(intro|outro|verse|chorus|bridge|hook|refrain|pre-?chorus|interlude|instrumental|skit|припев|куплет|интро|аутро|бридж|проигрыш|вступление)\b", RegexOptions.IgnoreCase);
     static List<Line>? ParseLrc(string txt)
     {
-        var res = new List<Line>();
+        var res = new List<Line>(); if (txt.Length > MaxText) return null;
         foreach (var line in txt.Split('\n'))
         {
+            if (res.Count >= MaxLines) break;
             var m = Regex.Match(line.TrimEnd('\r'), @"^((?:\[\d+:\d+(?:[.:]\d+)?\])+)(.*)$"); if (!m.Success) continue;
-            var text = m.Groups[2].Value.Trim();
+            var text = Cut(m.Groups[2].Value.Trim());
             foreach (Match st in Regex.Matches(m.Groups[1].Value, @"\[(\d+):(\d+(?:[.:]\d+)?)\]"))
+            {
+                if (res.Count >= MaxLines || st.Groups[1].Length > 4 || st.Groups[2].Length > 12) break;
                 res.Add(new Line(int.Parse(st.Groups[1].Value) * 60 + double.Parse(st.Groups[2].Value.Replace(':', '.'), System.Globalization.CultureInfo.InvariantCulture), text));
+            }
         }
         for (int i = 0; i < res.Count; i++)
         {
@@ -62,7 +68,7 @@ static class Lyrics
     }
     static List<Line>? PlainToTimed(string? txt, double endSec)
     {
-        var lines = (txt ?? "").Split('\n').Select(x => x.Trim()).Where(x => x != "").ToList();
+        if (txt?.Length > MaxText) return null; var lines = (txt ?? "").Split('\n').Select(x => Cut(x.Trim())).Where(x => x != "").Take(MaxLines).ToList();
         if (lines.Count < 4 || endSec <= 20) return null;
         double t0 = endSec * 0.07, t1 = endSec * 0.96, tot = lines.Sum(l => l.Length + 8.0), acc = 0; var o = new List<Line>();
         foreach (var l in lines) { o.Add(new Line(t0 + (t1 - t0) * acc / tot, l)); acc += l.Length + 8; }
@@ -107,7 +113,7 @@ static class Lyrics
     // Возвращает путь к файлу с текстом либо "" (нет текста). null — база не ответила (повторить позже).
     public static async Task<string?> Find(string title, string artist, Func<double> endSec)
     {
-        Directory.CreateDirectory(Dir);
+        Directory.CreateDirectory(Dir); title = Cut(title ?? ""); artist = Cut(artist ?? "");
         var key = Norm(artist) + "|" + Norm(title);
         var cp = CachePath(key);
         if (File.Exists(cp))

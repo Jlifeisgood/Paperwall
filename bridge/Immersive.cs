@@ -36,7 +36,7 @@ static class Immersive
             var sb = new StringBuilder(64); GetClassName(h, sb, 64); var c = sb.ToString();
             if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "SHELLDLL_DefView" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland") return true;
             GetWindowRect(h, out var r); if (r.R - r.L < 80 || r.B - r.T < 60) return true;
-            GetWindowThreadProcessId(h, out uint pid); string pn = ""; try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+            GetWindowThreadProcessId(h, out uint pid); string pn = Safe.Name(pid);
             if (SkipProc.Contains(pn) || Program.IsOwn(pid)) return true;
             found = true; return false;
         }, IntPtr.Zero);

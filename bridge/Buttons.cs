@@ -77,7 +77,7 @@ static class Buttons
             else if (code >= 0 && msg == 0x0200 && Drag >= 0) { var m0 = Marshal.PtrToStructure<MSLL>(l); Drag = FracOf(m0.pt); }
             else if (code >= 0 && msg == 0x0202 && Drag >= 0)
             {
-                var m0 = Marshal.PtrToStructure<MSLL>(l); float f = FracOf(m0.pt); Drag = -1; seekFrac = f; seekShowUntil = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 1800; _ = Seek(f);
+                var m0 = Marshal.PtrToStructure<MSLL>(l); float f = FracOf(m0.pt); Drag = -1; seekFrac = f; seekShowUntil = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + 1800; Sfx.Play("tap"); _ = Seek(f);
             }
             else if (code >= 0 && msg == 0x0202) // WM_LBUTTONUP
             {
@@ -212,6 +212,7 @@ static class Buttons
     static async Task Press(int b)
     {
         LastBtn = b; LastBtnAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        try { Sfx.Play(b switch { 1 => "prev", 3 => "next", 4 => "mode", 5 => "down", 6 => "up", _ => Session()?.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing ? "pause" : "play" }); } catch { }
         if (b == 4) return;                                             // next mode: handled by the wallpaper itself
         if (b >= 5) { Tray.Nudge(b == 5 ? -0.25 : 0.25); return; }      // lyrics earlier / later for this song
         try

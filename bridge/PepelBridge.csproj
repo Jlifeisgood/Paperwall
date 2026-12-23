@@ -6,9 +6,11 @@
     <Nullable>enable</Nullable>
     <AssemblyName>PepelBridge</AssemblyName>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>paperwall.ico</ApplicationIcon>
     <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="sounds\*.wav" LogicalName="sounds.%(Filename)%(Extension)" />
     <PackageReference Include="NAudio" Version="2.2.1" />
   </ItemGroup>
 </Project>

@@ -9,8 +9,8 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4.4.0; fixed commits: a moved tag cannot bring other code in
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9   # v4.3.1
         with:
           dotnet-version: '8.0.x'
       - name: Godot 4.7.2 Mono и шаблоны экспорта (официальные, godotengine)
@@ -19,8 +19,11 @@ jobs:
           $v = '4.7.2-stable'
           $base = "https://github.com/godotengine/godot-builds/releases/download/$v"
           Invoke-WebRequest "$base/Godot_v${v}_mono_win64.zip" -OutFile godot.zip
+          function Check($f, $sum) { if ((Get-FileHash $f -Algorithm SHA512).Hash -ne $sum) { throw "${f}: wrong checksum" } }
+          Check godot.zip '79229fd112b0c9cbeab82363a4ef7be18ea70f1caf86bf912789335b136fbe7e01db0053a33461438c5da1c680c17bbb10040bd09bedc51221cd4423d0367757'
           Expand-Archive godot.zip godot-bin
           Invoke-WebRequest "$base/Godot_v${v}_mono_export_templates.tpz" -OutFile templates.zip
+          Check templates.zip 'bb5c41d72370ed743660361f6228006f808ab04ca33abdc545d740b044f3fe057f32ae8cb7873a1bc86ddcd82ae683b9f6dfdfe4179852f2c0f1acde2ff6bd5a'
           Expand-Archive templates.zip tpl
           Get-ChildItem godot-bin -Recurse -Filter '*console.exe' | Select-Object -First 1 | ForEach-Object { "GODOT=$($_.FullName)" } | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Импорт проекта Godot
@@ -30,12 +33,14 @@ jobs:
           $global:LASTEXITCODE = 0
       - name: Inno Setup
         shell: pwsh
-        run: choco install innosetup -y --no-progress
+        run: choco install innosetup --version=6.7.1 -y --no-progress
       - name: Build release (zip + installer)
         shell: pwsh
-        run: ./release.ps1 -Godot $env:GODOT -Templates "$PWD\tpl\templates" -Version "${{ github.ref_name }}" -Iscc "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        env:
+          TAG: ${{ github.ref_name }}
+        run: ./release.ps1 -Godot $env:GODOT -Templates "$PWD\tpl\templates" -Version $env:TAG -Iscc "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
       - name: Публикация релиза
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65   # v2.6.2
         with:
           files: |
             dist/*.zip

@@ -12,13 +12,16 @@ public static class Pointer
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr h, uint f);
     [DllImport("user32")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     public static Vector2 Pos; public static bool OnDesktop, Fake;   // Fake: demo mode / screenshots
-    public static void Update(Vector2I origin)
+    static PT last; static double checkAt, originAt; static Vector2I origin; static readonly StringBuilder sb = new(64);
+    public static void Update()
     {
-        if (Fake) return;
+        if (Fake) return; double now = Time.GetTicksMsec();
         if (!GetCursorPos(out var p)) { OnDesktop = false; return; }
+        if (p.X == last.X && p.Y == last.Y && now < checkAt) return; last = p; checkAt = now + 250;   // a still pointer: a window may still open under it
+        if (now >= originAt) { originAt = now + 5000; origin = DisplayServer.ScreenGetPosition(DisplayServer.GetPrimaryScreen()); }
         Pos = new Vector2(p.X - origin.X, p.Y - origin.Y);
         var h = WindowFromPoint(p); var root = h == IntPtr.Zero ? IntPtr.Zero : GetAncestor(h, 2);
-        var sb = new StringBuilder(64); GetClassName(root == IntPtr.Zero ? h : root, sb, 64);
+        sb.Clear(); GetClassName(root == IntPtr.Zero ? h : root, sb, 64);
         OnDesktop = sb.ToString() is "Progman" or "WorkerW";
     }
 }

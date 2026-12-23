@@ -20,6 +20,7 @@ static class Native
     [DllImport("user32")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
     [DllImport("user32")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32")] public static extern bool IsIconic(IntPtr h);
+    [DllImport("user32")] public static extern bool IsZoomed(IntPtr h);
     [DllImport("dwmapi")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int sz);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
     [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cb; public RECT mon, work; public uint flags; }
@@ -72,11 +73,12 @@ class Audio
         };
         cap.StartRecording();
     }
+    static readonly float[] Ham = Enumerable.Range(0, 1024).Select(i => (float)NAudio.Dsp.FastFourierTransform.HammingWindow(i, 1024)).ToArray();
     static void Analyze(long atMs)
     {
         var f = new NAudio.Dsp.Complex[1024];
         double lv = 0;
-        for (int i = 0; i < 1024; i++) { f[i].X = buf[i] * (float)NAudio.Dsp.FastFourierTransform.HammingWindow(i, 1024); lv += buf[i] * buf[i]; }
+        for (int i = 0; i < 1024; i++) { f[i].X = buf[i] * Ham[i]; lv += buf[i] * buf[i]; }
         NAudio.Dsp.FastFourierTransform.FFT(true, 10, f);
         float b = 0; int hz = cap!.WaveFormat.SampleRate; Spectrum(f, hz);
         int hi = Math.Max(2, (int)(250.0 * 1024 / hz));
@@ -85,8 +87,9 @@ class Audio
         float voc = 0; int v0 = Math.Max(2, (int)(300.0 * 1024 / hz)), v1 = (int)(4000.0 * 1024 / hz); for (int i = v0; i < v1; i++) voc += MathF.Sqrt(f[i].X * f[i].X + f[i].Y * f[i].Y); voc /= (v1 - v0);
         vocMax = Math.Max(vocMax * 0.9995f, voc); float vn = Math.Min(1.2f, voc / vocMax);
         float flux = Math.Max(0, vn - vocPrev); vocPrev = vn; vocFluxAvg = vocFluxAvg * 0.94f + flux * 0.06f;
-        if (flux > vocFluxAvg * 2.2f + 0.012f && vn > 0.04f && atMs - onsetMs > 110) { onsetMs = atMs; onsets.Enqueue(atMs); }
-        Bass = Math.Clamp(b / max, 0f, 1f); Level = (float)Math.Sqrt(lv / 1024);
+        bool own = Sfx.Heard(atMs);
+        if (!own && flux > vocFluxAvg * 2.2f + 0.012f && vn > 0.04f && atMs - onsetMs > 110) { onsetMs = atMs; onsets.Enqueue(atMs); }
+        float bs = Math.Clamp(b / max, 0f, 1f); Bass = own ? Math.Min(Bass, bs) : bs; Level = (float)Math.Sqrt(lv / 1024);
     }
 }
 
@@ -127,7 +130,7 @@ class Program
     }
 
     static int GetSystemMetrics(int i) => Native.GetSystemMetrics(i);
-    static volatile bool GameNow; static string gameWhy = "";
+    public static volatile bool ReloadLyrics; static volatile bool GameNow; static string gameWhy = ""; static bool debugLog;   // debug_log in the settings: also write which windows are open (off: the log says nothing about other programs)
     static readonly HashSet<string> Skip = new() { "Paperwall-Wallpaper", "Paperwall", "Godot_v4.7.2-stable_mono_win64", "Godot_v4.7.2-stable_mono_win64_console", "Lively", "Lively.Player.WebView2", "PepelBridge", "explorer", "ShellExperienceHost", "SearchHost", "StartMenuExperienceHost", "TextInputHost" };
     // самое верхнее настоящее окно: если оно закрывает весь монитор — обои не видны, ставим паузу
     static bool TopWindowCovers()
@@ -141,12 +144,12 @@ class Program
             var sb = new StringBuilder(64); Native.GetClassName(h, sb, 64); var c = sb.ToString();
             if (c is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "SHELLDLL_DefView" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow" or "NotifyIconOverflowWindow" or "TopLevelWindowForOverflowXamlIsland") return true;
             Native.GetWindowRect(h, out var r); if (r.R - r.L < 50 || r.B - r.T < 50) return true;
-            Native.GetWindowThreadProcessId(h, out uint pid); string pn = ""; try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { }
+            Native.GetWindowThreadProcessId(h, out uint pid); string pn = Safe.Name(pid);
             if (Skip.Contains(pn) || IsOwn(pid)) return true;
             var mi = new Native.MONITORINFO { cb = Marshal.SizeOf<Native.MONITORINFO>() };
             Native.GetMonitorInfo(Native.MonitorFromWindow(h, 2), ref mi);
             res = r.L <= mi.work.L && r.T <= mi.work.T && r.R >= mi.work.R && r.B >= mi.work.B; // закрывает рабочую область: обои не видны
-            gameWhy = $"{pn} / {c} [{r.L},{r.T},{r.R},{r.B}]"; done = true; return false;
+            if (debugLog) gameWhy = $"{pn} / {c} [{r.L},{r.T},{r.R},{r.B}]"; done = true; return false;
         }, IntPtr.Zero);
         return res;
     }
@@ -163,13 +166,26 @@ class Program
             var mi = new Native.MONITORINFO { cb = Marshal.SizeOf<Native.MONITORINFO>() };
             Native.GetMonitorInfo(Native.MonitorFromWindow(h, 2), ref mi);
             bool cover = r.L <= mi.mon.L && r.T <= mi.mon.T && r.R >= mi.mon.R && r.B >= mi.mon.B;
-            if (cover) { Native.GetWindowThreadProcessId(h, out uint pid); string pn = ""; try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { } gameWhy = $"{pn} / {c} [{r.L},{r.T},{r.R},{r.B}]"; if (pn.StartsWith("Godot") || pn.StartsWith("Paperwall") || IsOwn(pid) || pn.StartsWith("Lively") || pn == "PepelBridge" || pn == "explorer" || pn == "ShellExperienceHost" || pn == "SearchHost" || pn == "StartMenuExperienceHost") return false; return true; }
+            if (cover) { Native.GetWindowThreadProcessId(h, out uint pid); string pn = Safe.Name(pid); if (debugLog) gameWhy = $"{pn} / {c} [{r.L},{r.T},{r.R},{r.B}]"; if (pn.StartsWith("Godot") || pn.StartsWith("Paperwall") || IsOwn(pid) || pn.StartsWith("Lively") || pn == "PepelBridge" || pn == "explorer" || pn == "ShellExperienceHost" || pn == "SearchHost" || pn == "StartMenuExperienceHost") return false; return true; }
             if (Native.SHQueryUserNotificationState(out int s) == 0 && (s == 3 || s == 4)) return true; // D3D fullscreen / presentation
         }
         catch { }
         return false;
     }
 
+    // a real fullscreen program (game, video), not just a maximised window: heavy work waits for its end
+    public static bool RealGame()
+    {
+        try
+        {
+            if (Native.SHQueryUserNotificationState(out int s) == 0 && s == 3) return true;
+            var h = Native.GetForegroundWindow(); if (h == IntPtr.Zero || Native.IsZoomed(h)) return false; Native.GetWindowThreadProcessId(h, out uint pid); if (IsOwn(pid)) return false;
+            string pn = Safe.Name(pid); if (Skip.Contains(pn)) return false;
+            Native.GetWindowRect(h, out var r); var mi = new Native.MONITORINFO { cb = Marshal.SizeOf<Native.MONITORINFO>() }; Native.GetMonitorInfo(Native.MonitorFromWindow(h, 2), ref mi);
+            return r.L <= mi.mon.L && r.T <= mi.mon.T && r.R >= mi.mon.R && r.B >= mi.mon.B;
+        }
+        catch { return false; }
+    }
     // windows of our own processes (bridge and the wallpaper itself) must never count as "something covering the desktop"
     public static bool IsOwn(uint pid) { try { return pid == (uint)Environment.ProcessId || (GodotProc != null && !GodotProc.HasExited && pid == (uint)GodotProc.Id); } catch { return false; } }
     static Mutex? singleInstance;
@@ -177,8 +193,26 @@ class Program
     public static void SetWall(bool on)
     {
         WallEnabled = on; Log(on ? "обои включены из трея" : "обои выключены из трея");
-        if (!on) { try { GodotProc?.Kill(); } catch { } }
+        if (on) return; var g = GodotProc; if (g == null) return;
+        try { using var u = new UdpClient(); var c = JsonSerializer.SerializeToUtf8Bytes(new { key = Key, bye = true }); u.Send(c, c.Length, Wall); if (!g.WaitForExit(1600)) g.Kill(); } catch { try { g.Kill(); } catch { } }   // it fades out by itself; a hung one is stopped
     }
+    // the greeting is shown once, when the desktop is in sight for the first time
+    static void Greet(UdpClient udp)
+    {
+        try
+        {
+            if (Cfg.Load()["welcomed"] != null) { greeted = true; return; }
+            if (!System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Any(e => e.Port == Wall.Port)) { seenFor = 0; return; }   // not ready to listen yet
+            if (++seenFor < 5) return;
+            greeted = true; var c = JsonSerializer.SerializeToUtf8Bytes(new { key = Key, welcome = true }); udp.Send(c, c.Length, Wall); Sfx.Play("welcome"); Cfg.Set("welcomed", true); Log("greeting shown");
+        }
+        catch (Exception e) { greeted = true; Log("greeting: " + e.Message); }
+    }
+    static bool greeted; static int seenFor;
+    // The wallpaper accepts packets only with this key (new on every start, passed in its environment): other programs cannot feed it.
+    // The port is any free one: a second user of the PC has a wallpaper of their own.
+    static readonly string Key = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)); static volatile System.Net.IPEndPoint Wall = new(System.Net.IPAddress.Loopback, 47800);
+    static int FreePort() { using var u = new UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0)); return ((System.Net.IPEndPoint)u.Client.LocalEndPoint!).Port; }
     static void Watch(string godot, string proj)
     {
         var starts = new Queue<DateTime>();
@@ -194,7 +228,8 @@ class Program
                 // start off-screen so no Godot window flashes before it is embedded under the icons
                 var gargs = string.IsNullOrEmpty(proj) || proj == "-" ? new[] { "--minimized", "--", "--layered" } : new[] { "--path", proj, "--minimized", "--", "--layered" };
                 foreach (var a in gargs) psi.ArgumentList.Add(a);
-                using var pr = System.Diagnostics.Process.Start(psi)!;
+                int port = FreePort(); psi.Environment["PAPERWALL_KEY"] = Key; psi.Environment["PAPERWALL_PORT"] = port.ToString(); Wall = new(System.Net.IPAddress.Loopback, port);
+                using var pr = System.Diagnostics.Process.Start(psi)!; Safe.Tie(pr);
                 GodotProc = pr;
                 Log($"сторож: Godot запущен (pid {pr.Id})");
                 pr.WaitForExit();
@@ -209,7 +244,7 @@ class Program
     [DllImport("user32")] static extern bool SetProcessDPIAware();
     static async Task Main(string[] args)
     {
-        SetProcessDPIAware();
+        SetProcessDPIAware(); AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", TimeSpan.FromSeconds(2));   // titles and lyrics come from outside
         if (args.Contains("--restore-ui")) { Immersive.Restore(); return; }
         if (args.Contains("--autostart-on")) { Directory.CreateDirectory(Dir); Environment.ExitCode = Autostart.Enable("") ? 0 : 1; return; }   // used by the installer
         if (args.Contains("--autostart-off")) { Environment.ExitCode = Autostart.Disable() ? 0 : 1; return; }
@@ -228,7 +263,7 @@ class Program
         }
         // one instance only: autostart can fire from several places (Run key, scheduled task) — a second copy just exits
         singleInstance = new Mutex(true, @"Local\PaperwallBridge", out bool firstInstance); if (!firstInstance) return;
-        Directory.CreateDirectory(Dir); Cfg.Migrate();
+        Directory.CreateDirectory(Dir); Cfg.Migrate(); try { debugLog = Cfg.Load()["debug_log"]?.GetValue<bool>() ?? false; } catch { }
         Log("мост запущен");
         // сторож: --run "<godot.exe>" "<папка проекта>" — запускает Godot и перезапускает при падении (не чаще 4 раз за 2 минуты)
         // без аргументов: рядом лежит Paperwall-Wallpaper.exe (релизная сборка) — запускаем его под сторожем
@@ -236,8 +271,8 @@ class Program
         if (args.Length == 0 && File.Exists(sibling)) args = new[] { "--run", sibling, "-" };
         int ri = Array.IndexOf(args, "--run");
         if (ri >= 0 && args.Length > ri + 2) { RunArgs = args.Skip(ri).Take(3).ToArray(); _ = Task.Run(() => Watch(args[ri + 1], args[ri + 2])); }
-        Tray.Start(); Weather.Start(); Immersive.Start(); try { Audio.Start(); Log("звук: захват включён"); } catch (Exception e) { Log("звук: ошибка " + e.Message); }
-        var udp = new UdpClient(); var ep = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 47800);
+        WordTiming.Start(); Tray.Start(); Weather.Start(); Immersive.Start(); Sfx.Start(); try { Audio.Start(); Log("звук: захват включён"); } catch (Exception e) { Log("звук: ошибка " + e.Message); }
+        var udp = new UdpClient();
         // fast watcher: the wallpaper must react to a window covering/uncovering the desktop within ~100 ms, not 500 ms
         _ = Task.Run(async () =>
         {
@@ -247,7 +282,7 @@ class Program
                 try
                 {
                     bool g = GameFullscreen(); GameNow = g;
-                    if (g != last) { last = g; var c = JsonSerializer.SerializeToUtf8Bytes(new { ctl = true, game = g }); await udp.SendAsync(c, c.Length, ep); }
+                    if (g != last) { last = g; var c = JsonSerializer.SerializeToUtf8Bytes(new { key = Key, ctl = true, game = g }); await udp.SendAsync(c, c.Length, Wall); }
                 }
                 catch { }
                 await Task.Delay(100);
@@ -256,14 +291,16 @@ class Program
         // sound goes in its own small packet ~30 times a second: word reveal needs onsets within ~0.1 s, the 500 ms status packet lost most of them
         _ = Task.Run(async () =>
         {
-            using var ua = new UdpClient(); using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
+            bool wasQuiet = false; (long, float) sent = default; long sentAt = 0; using var ua = new UdpClient(); using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(25));
             while (await timer.WaitForNextTickAsync())
             {
                 try
                 {
-                    var on = Audio.TakeOnsets(); if (GameNow) continue; bool quiet = Audio.Silent;
-                    var a = JsonSerializer.SerializeToUtf8Bytes(new { au = true, bass = quiet ? 0f : Audio.Bass, level = quiet ? 0f : Audio.Level, on, fft = quiet ? NoBands : Audio.Bands, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt, drag = Buttons.ShowFrac });
-                    await ua.SendAsync(a, a.Length, ep);
+                    var on = Audio.TakeOnsets(); if (GameNow) continue; bool quiet = Audio.Silent || !Immersive.Playing && Sfx.Heard(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+                    // in silence nothing changes: twice a second is enough, buttons and the seek bar go at once
+                    var st = (Buttons.LastBtnAt, Buttons.ShowFrac); long now = Environment.TickCount64; if (quiet && wasQuiet && st == sent && now - sentAt < 500) continue; wasQuiet = quiet; sent = st; sentAt = now;
+                    var a = JsonSerializer.SerializeToUtf8Bytes(new { key = Key, au = true, bass = quiet ? 0f : Audio.Bass, level = quiet ? 0f : Audio.Level, on, fft = quiet ? NoBands : Audio.Bands, btn = Buttons.LastBtn, btnAt = Buttons.LastBtnAt, drag = Buttons.ShowFrac });
+                    await ua.SendAsync(a, a.Length, Wall);
                 }
                 catch { }
             }
@@ -277,17 +314,19 @@ class Program
             try
             {
                 Cpu.Tick(); bool game = GameNow; if (gameWhy != lastWhy) { lastWhy = gameWhy; Log("верхнее окно: " + gameWhy); }
-                if (game != lastGame) { Log(game ? "полноэкранная игра: пауза (" + gameWhy + ")" : "игра закрыта: обои работают"); lastGame = game; }
+                if (game != lastGame) { Log(game ? "рабочий стол закрыт: пауза" + (debugLog ? " (" + gameWhy + ")" : "") : "рабочий стол виден: обои работают"); lastGame = game; }
+                if (!greeted && WallEnabled) { if (game) seenFor = 0; else Greet(udp); }
                 object msg;
                 var s = mgr.GetCurrentSession();
-                if (s == null) Immersive.Playing = false; if (s == null) msg = new { game, has = false, cpu = Cpu.Percent, imm = Immersive.IsHidden, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City };
+                if (s == null) { Immersive.Playing = false; WordTiming.Gone(); }
+                if (s == null) msg = new { key = Key, game, has = false, cpu = Cpu.Percent, imm = Immersive.IsHidden, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City };
                 else
                 {
                     var p = await s.TryGetMediaPropertiesAsync();
                     var t = s.GetTimelineProperties();
                     var st = s.GetPlaybackInfo().PlaybackStatus;
                     bool playing = st == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                    var key = $"{p.Artist}|{p.Title}";
+                    var key = $"{p.Artist}|{p.Title}"; if (key.Length > 600) key = key[..600];
                     if (key != lastKey)
                     {
                         lastKey = key; CurrentArtist = p.Artist ?? ""; CurrentTitle = p.Title ?? ""; lyrDone = false; lyrPath = ""; lyrVer++; { var k = key; var ti = p.Title; var ar = p.Artist; var s2 = s; Task.Run(async () => { for (int tr = 0; tr < 4; tr++) { string? r = null; try { r = await Lyrics.Find(ti, ar, () => { try { return s2.GetTimelineProperties().EndTime.TotalSeconds; } catch { return 0; } }); } catch (Exception e) { Log("текст: ошибка " + e.Message); } if (lastKey != k) return; if (r != null) { lyrPath = r; lyrDone = true; lyrVer++; return; } await Task.Delay(20000); if (lastKey != k) return; } }); } Log($"трек: {p.Artist} — {p.Title}, {t.EndTime:mm\\:ss}");
@@ -295,7 +334,7 @@ class Program
                         {
                             try
                             {
-                                using var rs = await p.Thumbnail.OpenReadAsync();
+                                using var rs = await p.Thumbnail.OpenReadAsync(); if (rs.Size is 0 or > 12_000_000) throw new Exception($"size {rs.Size}");
                                 var buf = new byte[rs.Size]; using var rd = new DataReader(rs);
                                 await rd.LoadAsync((uint)rs.Size); rd.ReadBytes(buf);
                                 coverVer++; coverPath = Path.Combine(Dir, $"cover{coverVer % 2}.img");
@@ -307,15 +346,17 @@ class Program
                     }
                     Immersive.Playing = playing; if (playing != lastPlaying) { Log(playing ? "музыка играет" : "музыка на паузе"); lastPlaying = playing; }
                     var (posNow, posAtNow) = clockFix.Update(key, t.Position.TotalSeconds, t.LastUpdatedTime.ToUnixTimeMilliseconds(), playing);
+                    if (WordTiming.TakeChanged(key) | ReloadLyrics) { ReloadLyrics = false; lyrVer++; }
+                    WordTiming.Tick(key, s.SourceAppUserModelId, posNow, posAtNow, playing, t.EndTime.TotalSeconds, lyrPath, lyrDone);
                     msg = new
                     {
-                        game, has = true, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, app = s.SourceAppUserModelId, title = p.Title, artist = p.Artist, album = p.AlbumTitle,
-                        pos = posNow, posAt = posAtNow, lyr = lyrPath, lyrVer, lyrDone, end = t.EndTime.TotalSeconds, playing,
+                        key = Key, game, has = true, wxT = double.IsNaN(Weather.Temp) ? -999 : Weather.Temp, wxC = Weather.Code, wxN = Weather.City, app = s.SourceAppUserModelId, title = p.Title, artist = p.Artist, album = p.AlbumTitle,
+                        pos = posNow, posAt = posAtNow, lyr = lyrPath, words = WordTiming.Enabled, lyrVer, lyrDone, end = t.EndTime.TotalSeconds, playing,
                         cover = coverPath, coverVer, cpu = Cpu.Percent, imm = Immersive.IsHidden, at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                     };
                 }
                 var b = JsonSerializer.SerializeToUtf8Bytes(msg);
-                await udp.SendAsync(b, b.Length, ep);
+                await udp.SendAsync(b, b.Length, Wall);
             }
             catch (Exception e) { Log("ошибка: " + e.Message); }
             await Task.Delay(500);

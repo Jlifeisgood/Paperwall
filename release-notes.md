@@ -2,23 +2,21 @@ Paperwall — live wallpaper for Windows 11 24H2+ (x64).
 
 Download `Paperwall-Setup-*.exe` (installer) or `Paperwall-*-win64.zip` (portable: unzip and run `Paperwall.exe`). Nothing else to install (.NET is bundled). A tray icon appears.
 
-**New look**
-- One player panel on the wallpaper: cover, title, ⏮ ⏯ ⏭, seek bar, lyrics timing − / +, next mode. Buttons react at once.
-- New clock and weather, softer background and edge light, title card before the first line.
+**New: motion and sound**
+- The installer is one animated screen: choose, press, watch it fill, launch. Seven languages, Uzbek included. It works from the keyboard too; with a high-contrast theme the ordinary wizard is shown.
+- The wallpaper opens from the play button out of your ordinary Windows wallpaper, greets you once after installing, sends a wave from the button you press, slides the title and cover when the track changes, rolls the clock digits, and grows quieter on pause. On exit it closes back into the button instead of vanishing.
+- Short quiet sounds for your own clicks. Turn them off in the tray menu → Sounds.
 
-**New modes: neon sign, karaoke, vinyl, terminal, spectrum ring** — eleven in total
-- Auto now deals the modes like a shuffled deck, so every one of them appears: a new one per song and again about once a minute (`mode_change_sec`).
-- Songs without lyrics show the vinyl or the spectrum ring instead of an empty screen.
+**Security: please update from 0.4.0**
+- In 0.4.0 and earlier any program running on your PC could send the wallpaper a file path to open, a network path included. Now the two parts of Paperwall talk with a random key on a random port, and the wallpaper opens only its own cover and lyrics files.
+- Lyrics, covers and weather from outside are limited in size and checked before use.
+- The log no longer contains the names of your windows. City coordinates are rounded to about 10 km before the weather request.
 
-**Lyrics timing**
-- When LRCLIB has several synced versions of a song, the timing most of them agree on is used.
-- Words follow the singing pace of each song (they used to run ahead on slow ones).
-- Pausing no longer shifts the lyrics in players that do not report the resume.
-- If the voice is clearly heard to be off, the offset is corrected and remembered. This rarely triggers on songs with a dense beat: use − / + there.
-- The old default offset of +1 s is gone.
+**Lighter**
+- About a quarter less CPU on average for the wallpaper: 2.0–2.7 % instead of 2.4–3.9 % on a four-core i3-8100T, depending on the mode.
 
 **Fixes**
-- Autostart: the scheduled task no longer stops the wallpaper after 72 hours and also starts on battery power.
+- Updating over a running copy no longer fails because a file is still in use.
 
 The files are unsigned, so Windows SmartScreen may warn you ("More info" → "Run anyway").
 Interface: English, Russian, Uzbek, Turkish, Spanish, German, French (tray menu → Language).

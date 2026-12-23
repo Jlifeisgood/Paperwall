@@ -17,6 +17,11 @@ uniform float grain_amt = 0.022;
 uniform float poster_tone = 0.0;
 uniform float cover_sat = 0.5;   // насыщенность обложки: у чёрно-белых обложек цвет не выдумываем
 uniform float drop = 0.0;        // дроп: вспышка, кольцо и лучи
+uniform float wake = 1.0;         // start: the picture opens from the player button, 0 -> 1
+uniform sampler2D under : filter_linear, repeat_disable, hint_default_black;   // the ordinary Windows wallpaper: the picture opens from it and closes back into it
+uniform float wave = 0.0;         // a ring that runs from a pressed button, 0 -> 1 (0 = none)
+uniform vec2 wave_at = vec2(0.5, 0.87);
+uniform float calm = 0.0;         // pause: quieter and greyer
 uniform float taskbar = 0.043;      // доля высоты, которую занимает панель задач
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -46,6 +51,12 @@ void fragment() {
 	vec2 uv = (UV - 0.5) * (1.0 - 0.05 * drop) + 0.5;
 	float asp = 1.7778;
 	vec2 raw = uv;
+	float ring_w = 0.0;
+	if (wave > 0.0) {   // the ring also bends the picture under it, like a wave on water
+		vec2 q = (UV - wave_at) * vec2(asp, 1.0); float r = length(q);
+		ring_w = exp(-pow((r - wave * 1.5) * mix(11.0, 5.0, wave), 2.0)) * pow(1.0 - wave, 1.6);
+		uv += q / max(r, 0.001) * vec2(1.0 / asp, 1.0) * ring_w * 0.035;
+	}
 	// slow folds, like paint in water
 	uv += 0.030 * vec2(sin(uv.y * 5.3 + tm * 0.21), cos(uv.x * 4.7 - tm * 0.17)) + 0.016 * vec2(sin(uv.y * 11.0 - tm * 0.31 + uv.x * 3.0), cos(uv.x * 9.0 + tm * 0.27));
 	vec3 base = vec3(tint.r * 0.25, tint.g * 0.2, tint.b * 0.3 + 0.04 * smoothstep(0.06, 0.3, cover_sat));
@@ -112,6 +123,12 @@ void fragment() {
 		float rays = pow(abs(sin(ang * 9.0 + tm * 2.0)), 14.0) * smoothstep(0.05, 0.6, rad) * drop;
 		float ring = exp(-pow(rad - (1.0 - drop) * 1.1, 2.0) * 60.0) * drop;
 		col += neon * (rays * 0.55 + ring * 0.9) + vec3(drop * drop * 0.22);
+	}
+	if (calm > 0.001) { float g = dot(col, vec3(0.299, 0.587, 0.114)); col = mix(col, vec3(g), 0.45 * calm) * (1.0 - 0.28 * calm); }
+	col += neon * ring_w * 0.30;
+	if (wake < 1.0) {
+		vec2 q = (UV - vec2(0.5, 0.87)) * vec2(asp, 1.0); float r = length(q); r += (vnoise(q * 3.0 + tm * 0.5) - 0.5) * 0.24 * smoothstep(0.05, 0.75, r); float front = wake * 1.75 - 0.05;
+		col = mix(texture(under, UV).rgb, col, smoothstep(front, front - 0.28, r)); col += mix(neon * neon, vec3(1.0), 0.12) * exp(-pow((r - front + 0.12) * 9.0, 2.0)) * 1.1 * (1.0 - wake);
 	}
 	// зерно
 	col += (hash(uv * vec2(1920.0, 1080.0) + fract(tm) * 100.0) - 0.5) * grain_amt;

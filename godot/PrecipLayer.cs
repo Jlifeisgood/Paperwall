@@ -21,12 +21,12 @@ public partial class PrecipLayer : Control
     }
     public override void _Process(double delta)
     {
-        var m = Enabled ? ModeOf(Code) : ""; if (m != mode) Reset(m);
-        float dt = (float)delta;
+        var m = Enabled ? ModeOf(Code) : ""; if (m != mode) { Reset(m); QueueRedraw(); } if (mode == "") return;
+        float dt = (float)delta, ms = (float)Time.GetTicksMsec();
         for (int i = 0; i < p.Length; i++)
         {
             ref P q = ref p[i];
-            if (mode == "snow") { q.Y += q.V * 0.045f * dt; q.X += MathF.Sin(q.Ph + (float)Time.GetTicksMsec() * 0.0007f) * 0.004f * dt; }
+            if (mode == "snow") { q.Y += q.V * 0.045f * dt; q.X += MathF.Sin(q.Ph + ms * 0.0007f) * 0.004f * dt; }
             else { q.Y += q.V * 0.9f * dt; q.X -= 0.12f * dt * q.V; }
             if (q.Y > 1.02f) { q.Y = -0.02f; q.X = (float)rnd.NextDouble(); }
             if (q.X < -0.02f) q.X += 1.04f; if (q.X > 1.02f) q.X -= 1.04f;

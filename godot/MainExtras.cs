@@ -23,11 +23,6 @@ public partial class Main
         artistStyles.Clear();
         if (d.ContainsKey("artist_styles")) { var m = d["artist_styles"].AsGodotDictionary(); foreach (var k in m.Keys) artistStyles[k.AsString()] = m[k].AsString(); }
     }
-    void ExtraPacket(Godot.Collections.Dictionary v)
-    {
-        if (v.ContainsKey("imm")) tbTarget = v["imm"].AsBool() ? 0f : 0.043f;
-        if (v.ContainsKey("cpu")) cpuSys = v["cpu"].AsDouble();
-    }
     // кадры: игра — 2, система занята (>порога) — 15, иначе 30
     void ExtraFps()
     {
@@ -39,18 +34,18 @@ public partial class Main
     void ApplyGame(bool game)
     {
         if (game == gamePaused) return;
-        gamePaused = game; fpsNow = -1;
+        gamePaused = game; fpsNow = -1; if (game && wakeT < 0.7f) wakeT = 0;   // covered before it was seen: open again later
         GD.Print(game ? "paused" : "running");
     }
     void ExtraProcess(float dt)
     {
         if (Time.GetTicksMsec() > sizeLogAt && sizeLogAt >= 0) { sizeLogAt = -1; { var prog = FindWindow("Progman", null); GetWindowRect(prog, out var pr); GetWindowRect(hwnd, out var gr); GetClientRect(prog, out var pc); var dv = FindWindowEx(prog, IntPtr.Zero, "SHELLDLL_DefView", null); GetWindowRect(dv, out var dr); GD.Print($"Progman [{pr.L},{pr.T},{pr.R},{pr.B}] клиент [{pc.R},{pc.B}] DefView [{dr.L},{dr.T},{dr.R},{dr.B}] наше [{gr.L},{gr.T},{gr.R},{gr.B}]"); } GD.Print($"окно: {DisplayServer.WindowGetSize()}, вьюпорт: {GetViewport().GetVisibleRect().Size}, экран: {DisplayServer.ScreenGetSize()}"); }
-        tbNow += (tbTarget - tbNow) * Mathf.Min(1f, dt * 4f); mat.SetShaderParameter("taskbar", tbNow);
+        tbNow += (tbTarget - tbNow) * Mathf.Min(1f, dt * 4f); Put(uBar, tbNow);
         double nowMs = Time.GetTicksMsec();
         // дроп: резкий скачок громкости после спокойного участка
         lvFast += (level - lvFast) * Mathf.Min(1f, dt * 8f); lvSlow += (level - lvSlow) * Mathf.Min(1f, dt * 0.25f);
         if (playing && nowMs > dropCool && lvFast > lvSlow * 1.8f && lvFast > 0.15f && lvSlow > 0.03f) { dropV = 1f; dropCool = nowMs + 10000; GD.Print("дроп"); }
-        dropV = Mathf.Max(0f, dropV - dt / 1.4f); mat.SetShaderParameter("drop", dropV);
+        dropV = Mathf.Max(0f, dropV - dt / 1.4f); Put(uDrop, dropV);
         PickMode(nowMs);
     }
 }

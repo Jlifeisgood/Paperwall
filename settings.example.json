@@ -12,6 +12,8 @@
   "clock_during_song": false,
   "weather_effects": true,
   "seek_bar": true,
+  "sounds": true,
+  "sound_volume": 0.6,
   "hide_ui_during_song": true,
   "eco_cpu_threshold": 70
 }

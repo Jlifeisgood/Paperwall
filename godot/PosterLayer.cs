@@ -118,7 +118,7 @@ public partial class PosterLayer : StyleBase
         }
     }
 
-    Vector2 Measure(string t, float px) => font.GetStringSize(t, HorizontalAlignment.Left, -1, (int)MathF.Max(4, px));
+    Vector2 Measure(string t, float px) => new(Ui.W(font, t, px), 0);
     void Txt(string t, float px, Vector2 p, Color c) { DrawString(font, p, t, HorizontalAlignment.Left, -1, (int)MathF.Max(4, px), c); }
     void Shadowed(string t, float px, Vector2 p, Color c, float blur) { DrawString(font, p + new Vector2(0, blur * 0.25f), t, HorizontalAlignment.Left, -1, (int)MathF.Max(4, px), new Color(0, 0, 0, 0.45f * c.A)); Txt(t, px, p, c); }
 

@@ -35,7 +35,7 @@ static class Autostart
               <Actions Context="Author"><Exec><Command>{E(exe)}</Command>{(args == "" ? "" : $"<Arguments>{E(args)}</Arguments>")}</Exec></Actions>
             </Task>
             """;
-        var f = Path.Combine(Path.GetTempPath(), $"paperwall-task-{Environment.ProcessId}.xml");
+        var f = Path.Combine(Path.GetTempPath(), $"paperwall-task-{Guid.NewGuid():N}.xml");
         try
         {
             File.WriteAllText(f, xml, Encoding.Unicode);
@@ -57,7 +57,7 @@ static class Autostart
     {
         try
         {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", args) { CreateNoWindow = true, UseShellExecute = false });
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Safe.Sys, "schtasks.exe"), args) { CreateNoWindow = true, UseShellExecute = false });
             return p != null && p.WaitForExit(8000) ? p.ExitCode : -1;
         }
         catch (Exception e) { Program.Log("schtasks: " + e.Message); return -1; }

@@ -6,3 +6,5 @@ obj/
 *.suo
 dist/
 godot/export_presets.cfg
+align/bin/
+align/obj/

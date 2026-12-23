@@ -11,19 +11,30 @@ public static class Ui
     public static SystemFont F(int w, params string[] n)
     {
         string k = w + string.Join("|", n); if (fonts.TryGetValue(k, out var f)) return f;
-        f = new SystemFont { FontNames = n, FontWeight = w, Antialiasing = TextServer.FontAntialiasing.Gray }; f.Fallbacks = new Godot.Collections.Array<Font> { emoji }; return fonts[k] = f;
+        f = new SystemFont { FontNames = n, FontWeight = w, Antialiasing = TextServer.FontAntialiasing.Gray }; f.Fallbacks = new Godot.Collections.Array<Font> { emoji }; f.SetCacheCapacity(1024, 32); return fonts[k] = f;   // the usual 128 shaped strings are too few for a page of text: everything was shaped again every frame
     }
     public static readonly Font Bold = F(700, "Segoe UI Variable Display", "Segoe UI"), Semi = F(600, "Segoe UI Variable Text", "Segoe UI Semibold", "Segoe UI"), Light = F(300, "Segoe UI Variable Display", "Segoe UI Light", "Segoe UI");
     public static Color A(Color c, float a) => new(c.R, c.G, c.B, a);
     // accent for controls and marks: the cover colour, lifted so that it is readable on dark glass
     public static Color Accent(Color neon) => new(0.28f + 0.72f * neon.R, 0.28f + 0.72f * neon.G, 0.28f + 0.72f * neon.B);
     public static float Ease(float k) => 1 - MathF.Pow(1 - Math.Clamp(k, 0, 1), 3);
-    public static float W(Font f, string t, float px) => f.GetStringSize(t, HorizontalAlignment.Left, -1, (int)MathF.Max(4, px)).X;
-    public static string Fit(Font f, string t, float px, float max) { t = t.Trim(); if (W(f, t, px) <= max) return t; while (t.Length > 1 && W(f, t + "…", px) > max) t = t[..^1].TrimEnd(); return t + "…"; }
-    public static void Pill(CanvasItem c, Rect2 r, Color fill, float radius, Color? border = null, int shadow = 0, float shadowA = 0.35f)
+    static readonly Dictionary<(Font, string, int), float> widths = new();
+    public static float W(Font f, string t, float px)
     {
-        var sb = new StyleBoxFlat { BgColor = fill, ShadowSize = shadow, ShadowColor = new Color(0, 0, 0, shadow > 0 ? shadowA : 0), CornerDetail = 10 }; sb.SetCornerRadiusAll((int)MathF.Min(radius, MathF.Min(r.Size.X, r.Size.Y) / 2));
-        if (border != null) { sb.SetBorderWidthAll(1); sb.BorderColor = border.Value; }
+        var k = (f, t, (int)MathF.Max(4, px)); if (widths.TryGetValue(k, out var w)) return w; if (widths.Count > 6000) widths.Clear();
+        return widths[k] = f.GetStringSize(t, HorizontalAlignment.Left, -1, k.Item3).X;
+    }
+    public static string Fit(Font f, string t, float px, float max) { t = t.Trim(); if (W(f, t, px) <= max) return t; while (t.Length > 1 && W(f, t + "…", px) > max) t = t[..^1].TrimEnd(); return t + "…"; }
+    public static void Pill(CanvasItem c, Rect2 r, Color fill, float radius, Color? border = null, int shadow = 0, float shadowA = 0.35f) =>
+        Box(c, r, fill, (int)MathF.Min(radius, MathF.Min(r.Size.X, r.Size.Y) / 2), border, shadow, new Color(0, 0, 0, shadow > 0 ? shadowA : 0), 10);
+    // DrawStyleBox turns the box into triangles at once, so one object serves all; only what differs from the previous box is set
+    static StyleBoxFlat sb; static Color sFill, sShadow, sBorder; static int sRad, sSize, sDetail, sWidth;
+    public static void Box(CanvasItem c, Rect2 r, Color fill, int radius, Color? border, int shadow, Color shadowColor, int detail)
+    {
+        if (sb == null) { sb = new StyleBoxFlat(); sRad = sSize = sDetail = sWidth = -1; sFill = sShadow = sBorder = new Color(-1, 0, 0); }
+        if (sFill != fill) sb.BgColor = sFill = fill; if (sSize != shadow) sb.ShadowSize = sSize = shadow; if (sShadow != shadowColor) sb.ShadowColor = sShadow = shadowColor;
+        if (sDetail != detail) sb.CornerDetail = sDetail = detail; if (sRad != radius) sb.SetCornerRadiusAll(sRad = radius);
+        int w = border != null ? 1 : 0; if (sWidth != w) sb.SetBorderWidthAll(sWidth = w); if (border is { } bc && sBorder != bc) sb.BorderColor = sBorder = bc;
         c.DrawStyleBox(sb, r);
     }
     public static void Tex(CanvasItem c, Texture2D t, Vector2[] pts, Vector2[] uv, float a) => c.DrawPolygon(pts, new[] { new Color(1, 1, 1, a) }, uv, t);
@@ -47,4 +58,12 @@ public static class Ui
         for (int i = 0; i < 56; i++) { float an = i / 56f * Mathf.Tau; p[i] = o + new Vector2(MathF.Cos(an + rot), MathF.Sin(an + rot)) * rad; uv[i] = new Vector2(0.5f + MathF.Cos(an) * 0.5f, 0.5f + MathF.Sin(an) * 0.5f); }
         Tex(c, t, p, uv, a);
     }
+}
+
+// A part of a picture that does not change: painted once (and again when the size changes), not on every frame.
+public partial class Still : Control
+{
+    public Action<Still> Paint;
+    public static Still Add(Control to, bool behind, Action<Still> paint) { var s = new Still { Paint = paint, MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = behind }; to.AddChild(s); s.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect); return s; }
+    public override void _Draw() => Paint?.Invoke(this);
 }

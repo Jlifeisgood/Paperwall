@@ -19,6 +19,8 @@ Built as a light replacement for Lively: about 2 % CPU and ~120 MB of RAM while 
 - Auto-pause: when the topmost window covers the desktop (a game, a maximized window) the renderer hides and uses almost no CPU.
 - During a song, desktop icons and the taskbar can hide when the desktop is empty (move the cursor to the bottom or left edge to bring them back).
 - Tray icon: on/off, lyric style, autostart, exit. A watchdog restarts the wallpaper if it crashes.
+- Motion with a purpose: at start the picture opens from the play button out of your ordinary Windows wallpaper and on exit closes back into it, a wave runs from the button you press, the title and cover slide when the track changes, the clock digits roll, a pause makes everything quieter. Each one ends and then costs nothing.
+- Short, quiet interface sounds, only in answer to your own click (tray menu → Sounds). They are left out of the beat detection.
 - Black-and-white covers stay neutral and dark instead of inventing a color.
 
 ## Screenshots
@@ -42,7 +44,7 @@ Taken in demo mode with an invented track and lyrics (`godot -- --demo --style=<
 
 ## Download
 Get one of these from [Releases](https://github.com/Jlifeisgood/Paperwall/releases):
-- **`Paperwall-Setup-*.exe`** — installer (per-user, no admin rights; optional autostart; clean uninstall).
+- **`Paperwall-Setup-*.exe`** — animated installer in seven languages (per-user, no admin rights; optional autostart; clean uninstall). `/PLAIN` shows the ordinary wizard, `/VERYSILENT` installs without a window.
 - **`Paperwall-*-win64.zip`** — portable: unzip and run `Paperwall.exe`.
 
 Nothing else to install (.NET is bundled). The files are unsigned, so Windows SmartScreen may warn you: click "More info" → "Run anyway". If the taskbar or icons ever stay hidden after a crash, run `Paperwall.exe --restore-ui`.
@@ -72,14 +74,18 @@ Build a release zip: `.\release.ps1 -Godot <Godot ..._console.exe> -Templates <f
 | `clock`, `clock_during_song` | show the clock; keep it visible while a song plays |
 | `weather_effects` | snow / rain / fog from the real weather |
 | `seek_bar` | seek bar on the wallpaper |
+| `sounds`, `sound_volume` | interface sounds on/off (default `true`) and their volume from 0 to 1 (default 0.6) |
 | `hide_ui_during_song` | hide icons and taskbar during a song |
 | `eco_cpu_threshold` | system CPU % above which the wallpaper drops to 15 FPS |
 | `artist_styles` | per-artist style overrides |
 | `song_offsets` | per-song lyrics timing correction in seconds (set by the − / + buttons on the wallpaper or from the tray) |
+| `debug_log` | `true` also writes the names of the windows that pause the wallpaper to the log (default `false`) |
 ## How it works
-Two programs talk over UDP on `127.0.0.1:47800`:
+Two programs talk over UDP on `127.0.0.1` (a free port and a random key, new on every start; packets without the key are ignored):
 - `bridge/` (C#, .NET 8) reads the track from the Windows media controls (SMTC), listens to the audio (WASAPI loopback + FFT), looks up lyrics, detects windows covering the desktop, catches clicks on the wallpaper buttons (a read-only low-level mouse hook; clicks are not intercepted), draws the tray icon, and launches and supervises the renderer.
 - `godot/` (Godot 4, Mono) embeds its window as a child of `Progman` under `SHELLDLL_DefView`, renders with Vulkan, and draws the shader (`shaders/liquid.gdshader`) the player panel (`DockLayer.cs`) and the modes (`StyleLayers.cs`, `PosterLayer.cs`, `NewStyles.cs`; rotation in `Modes.cs`).
+
+- `tools/` makes the sounds and the installer pictures from code (Python with NumPy and Pillow): there are no third-party media files in the project.
 
 ## Limitations
 - The wallpaper is drawn on the **primary monitor only** (other monitors keep the normal wallpaper). Layout uses fractions of the screen; tested at 1920×1080 on one monitor.
@@ -90,8 +96,9 @@ Two programs talk over UDP on `127.0.0.1:47800`:
 
 ## Privacy
 - No API keys: only open services without registration are used.
-- Two kinds of requests leave your PC: the **artist and title** of the current track go to `lrclib.net` (lyrics), and the **coordinates of your chosen city** go to `api.open-meteo.com` (weather). Nothing else is sent anywhere.
+- Two kinds of requests leave your PC: the **artist and title** of the current track go to `lrclib.net` (lyrics), and the **coordinates of your chosen city** (rounded to 0.1°, about 10 km) go to `api.open-meteo.com` (weather). Nothing else is sent anywhere.
 - Everything else stays local: settings, log, lyric cache and cover images live in `%LOCALAPPDATA%\Pepel`. The bridge and the renderer talk only over `127.0.0.1`.
+- The sound of the PC is analysed in memory for the visuals and lyrics timing. It is never sent anywhere. It is not saved either, with one exception: if you add the optional word-timing pack yourself, the song being played is kept in `%LOCALAPPDATA%\Pepel\align-tmp` while its words are being timed and is deleted right after.
 - The log contains the titles of tracks you listen to. It is never uploaded and is capped at 0.5 MB.
 
 ## Credits

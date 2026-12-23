@@ -39,7 +39,7 @@ public partial class Main
         if (eff == "") eff = style; if (!styles.ContainsKey(eff)) eff = "spotify";
         if (eff != style) { style = eff; ApplyStyle(); }
         var first = lyr ? engine.Lines.FirstOrDefault(l => l.Text != "") : null;
-        intro.On = !noMusic && songKey != "" && (chosen == "" || lyr && first != null && engine.LyrT < first.T - 0.9);
+        intro.ToDock = !noMusic; intro.On = !noMusic && !welcome.On && songKey != "" && (chosen == "" || lyr && first != null && engine.LyrT < first.T - 0.9);
     }
     bool AutoNow => styleSetting == "auto" && !artistStyles.ContainsKey(curArtist);
     void Choose(double nowMs, bool lyr)
@@ -51,15 +51,18 @@ public partial class Main
     {
         if (b == 4 && !noMusic)
         {   // next mode by hand: stays until the end of the song
-            var list = engine.Lines != null ? AllModes : NoLyricModes; chosen = list[(Array.IndexOf(list, style) + 1) % list.Length]; byHand = true; lastMode = chosen; dock.Toast(Loc.Mode(clock.Lang, chosen));
+            var list = engine.Lines != null ? AllModes : NoLyricModes; chosen = list[(Array.IndexOf(list, style) + 1) % list.Length]; byHand = true; lastMode = chosen; Wave((DockLayer.ModeX0 + DockLayer.ModeX1) / 2, 956); dock.Toast(Loc.Mode(clock.Lang, chosen));
         }
         else if ((b == 5 || b == 6) && engine.Lines != null)
         {   // the bridge writes the value to settings.json, here it is applied at once
-            double v = Math.Round((songOffsets.TryGetValue(songKey, out var x) ? x : 0) + (b == 5 ? -0.25 : 0.25), 2); songOffsets[songKey] = v; settingsAt = Time.GetTicksMsec() + 1500; dock.Toast($"{Loc.Word(clock.Lang, b == 5 ? 1 : 2)}  {(v > 0 ? "+" : v < 0 ? "−" : "")}{Math.Abs(v):0.00}");
+            double v = Math.Round((songOffsets.TryGetValue(NudgeKey, out var x) ? x : 0) + (b == 5 ? -0.25 : 0.25), 2); songOffsets[NudgeKey] = v; settingsAt = Time.GetTicksMsec() + 1500; dock.Toast($"{Loc.Word(clock.Lang, b == 5 ? 1 : 2)}  {(v > 0 ? "+" : v < 0 ? "−" : "")}{Math.Abs(v):0.00}");
         }
     }
+    double stoppedAt = -1e6; bool wasOn;
     void FeedLayers(float dt)
     {
+        // music starts: a ring runs from the play button (not between the songs of a list, where some players report a short stop)
+        bool on = playing && !noMusic; double ms = Time.GetTicksMsec(); if (on && !wasOn && ms - stoppedAt > 700 && wakeT > WakeSec) Wave(0, DockLayer.BtnY); if (!on && wasOn) stoppedAt = ms; wasOn = on;
         for (int i = 0; i < 32; i++) { float t = playing ? bandsIn[i] : 0, c = LineStyle.Bands[i]; LineStyle.Bands[i] = c + (t - c) * (1 - MathF.Exp(-dt * (t > c ? 30 : 8))); }
         LineStyle.Playing = playing; dock.HasMusic = !noMusic && songKey != ""; dock.HasLyrics = engine.Lines != null; dock.Title = intro.Title = curTitle; dock.Artist = intro.Artist = curArtist; dock.Mode = style; dock.Lang = clock.Lang;
         dock.Neon = intro.Neon = clock.Tint = neon; intro.Beat = beat; FadeStyles(dt);

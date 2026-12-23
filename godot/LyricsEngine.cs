@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 public class LWord { public string Text = ""; public double T0, T1; }
-public class LLine { public double T; public string Text = ""; public List<LWord>? Words; }
+public class LLine { public double T; public string Text = ""; public List<LWord>? Words; public bool Timed; }   // Timed: the words have times measured in the sound of the song
 
 // Текст песни: строки по времени + слова по всплескам голоса (порт wordsDue / vocalOnset из index.html)
 public class LyricsEngine
@@ -12,17 +12,45 @@ public class LyricsEngine
     public List<LLine>? Lines; public bool Approx; public double LyrT; public int Idx = -2;
     string schedKey = ""; int schedN; double schedLast; long schedOnset;
     public double LastReveal; public long Ver; double rate = 4.5;   // Ver: LRCLIB id of the chosen version; rate: syllables per second of this song
-    public void Load(string path)
+    public bool Aligned;   // the times were checked against the sound: no other corrections are needed
+    // keep: the same song gets better times while it plays, the line on the screen must not jump
+    public void Load(string path, bool words = false, bool keep = false)
     {
-        Lines = null; Idx = -2; Ver = 0;
-        if (path == "" || !System.IO.File.Exists(path)) return;
+        var shown = keep ? Current : null; int shownIdx = Idx;
+        Lines = null; Idx = -2; Ver = 0; Aligned = false;
+        if (path == "" || !System.IO.File.Exists(path) || new System.IO.FileInfo(path).Length > 1_000_000) return;
         var d = Json.ParseString(System.IO.File.ReadAllText(path)).AsGodotDictionary();
         Approx = d["approx"].AsBool();
         var l = new List<LLine>();
         foreach (var v in d["lines"].AsGodotArray()) { var o = v.AsGodotDictionary(); l.Add(new LLine { T = o["t"].AsDouble(), Text = o["text"].AsString() }); }
         if (d.ContainsKey("ver")) Ver = d["ver"].AsInt64();
-        if (l.Count > 3) { Lines = l; rate = SongRate(l); }
+        if (l.Count <= 3) return;
+        Lines = l; rate = SongRate(l); if (words && !Approx) try { Exact(System.IO.Path.ChangeExtension(path, null) + ".words.json", l); } catch (Exception e) { GD.Print("words: " + e.Message); }
+        if (shown != null && shownIdx < l.Count && l[shownIdx].Text == shown.Text) { var n = l[shownIdx]; n.T = shown.T; n.Words = shown.Words; n.Timed = shown.Timed; Idx = shownIdx; }
     }
+
+    // word times found by the neural network (Paperwall-Align): { ver, off, sure, lines: [ { t: [start of every word] } | null ] }
+    void Exact(string f, List<LLine> l)
+    {
+        if (!System.IO.File.Exists(f)) return; var d = Json.ParseString(System.IO.File.ReadAllText(f)).AsGodotDictionary(); var a = d["lines"].AsGodotArray();
+        if (d["ver"].AsInt64() != Ver || a.Count != l.Count || !d["sure"].AsBool()) return;
+        double off = d["off"].AsDouble(); var at = new double[l.Count][]; var pattern = new Dictionary<string, double[]>(); Aligned = true;
+        for (int i = 0; i < l.Count; i++)
+        {
+            l[i].T += off; if (a[i].VariantType != Variant.Type.Dictionary) continue; var t = a[i].AsGodotDictionary()["t"].AsGodotArray().Select(x => x.AsDouble()).ToArray();
+            if (t.Length == 0 || t.Length != Split(l[i].Text).Length) continue; at[i] = t; l[i].T = t[0] - 0.06; l[i].Timed = true; pattern[l[i].Text.ToLowerInvariant()] = t;
+        }
+        // the lines between the found ones only moved by the common offset: keep the order
+        for (int i = 1; i < l.Count; i++) { double min = at[i - 1] != null ? at[i - 1][^1] + 0.15 : l[i - 1].T + 0.05; if (l[i].T < min) l[i].T = min; }
+        for (int i = l.Count - 2; i >= 0; i--) if (at[i] == null && l[i].T > l[i + 1].T - 0.05) l[i].T = l[i + 1].T - 0.05;
+        for (int i = 0; i < l.Count; i++)
+        {
+            var t = at[i]; if (t == null) { if (!pattern.TryGetValue(l[i].Text.ToLowerInvariant(), out var p)) continue; t = p.Select(x => x - p[0] + l[i].T).ToArray(); if (i + 1 < l.Count && t[^1] > l[i + 1].T - 0.1) continue; }   // a chorus heard once has the same rhythm next time
+            var w = Split(l[i].Text); l[i].Words = new(); double next = i + 1 < l.Count ? l[i + 1].T : t[^1] + 6;
+            for (int k = 0; k < w.Length; k++) { double say = Vowels(w[k]) / rate + 0.15, e = k + 1 < w.Length ? t[k + 1] : Math.Max(t[k] + 0.1, next); l[i].Words!.Add(new LWord { Text = w[k], T0 = t[k], T1 = e - t[k] < Math.Max(1.5, say * 2) && k + 1 < w.Length ? e : Math.Min(e, t[k] + Math.Max(0.35, say * 1.3)) }); }
+        }
+    }
+    static string[] Split(string s) => s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 
     static int Vowels(string w) { int n = 0; bool prev = false; foreach (var ch in w.ToLowerInvariant()) { bool v = "аеёиоуыэюяaeiouyўӯәіїєáéíóúäöü".IndexOf(ch) >= 0; if (v && !prev) n++; prev = v; } return Math.Max(1, n); }
 
@@ -67,6 +95,7 @@ public class LyricsEngine
         var L = Current; string key = songKey + "|" + Idx;
         if (key != schedKey) { schedKey = key; schedN = 0; schedLast = 0; schedOnset = onsetMs; }
         if (L == null) return -1;
+        if (L.Timed) { int up = 0; while (up < all.Count && LyrT >= all[up].T0 - 0.05) up++; if (up > schedN) LastReveal = nowMs; schedN = up; return up - 1; }
         if (Approx) { int up = -1; for (int i = 0; i < all.Count; i++) if (LyrT >= all[i].T0 - 0.1) up = i; if (up >= 0) LastReveal = nowMs; return up; }
         if (LyrT < L.T - 0.15) return schedN - 1;
         double lineEnd = Idx + 1 < Lines!.Count ? Lines[Idx + 1].T : L.T + 6;

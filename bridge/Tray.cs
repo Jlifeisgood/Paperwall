@@ -23,7 +23,7 @@ static class Tray
     // manual per-song correction on top of the automatic one: song_offsets["artist|title"] (seconds, positive = lyrics later)
     public static void Nudge(double d)
     {
-        var key = Program.CurrentArtist + "|" + Program.CurrentTitle; if (key == "|") return;
+        var key = Program.CurrentArtist + "|" + Program.CurrentTitle; if (key == "|") return; if (WordTiming.Aligned) key += "|w";   // corrections of exact times are kept apart
         try
         {
             var n = Cfg.Load(); var m = n["song_offsets"]?.AsObject() ?? new JsonObject(); double cur = m[key]?.GetValue<double>() ?? 0; m[key] = Math.Round(cur + d, 2); n["song_offsets"] = m; Cfg.Save(n);
@@ -50,7 +50,7 @@ static class Tray
     {
         var menu = new ContextMenuStrip();
         var on = new ToolStripMenuItem(Loc.Tr("wall_on")) { Checked = wallOn, CheckOnClick = true };
-        on.CheckedChanged += (_, _) => { wallOn = on.Checked; Program.SetWall(on.Checked); };
+        on.CheckedChanged += (_, _) => { wallOn = on.Checked; Sfx.Play(wallOn ? "on" : "off"); Program.SetWall(on.Checked); };
         menu.Items.Add(on);
         var st = new ToolStripMenuItem(Loc.Tr("style"));
         var cur = GetStyle();
@@ -72,6 +72,13 @@ static class Tray
         var immI = new ToolStripMenuItem(Loc.Tr("hide_ui")) { Checked = imm, CheckOnClick = true };
         immI.CheckedChanged += (_, _) => { Immersive.Enabled = immI.Checked; Cfg.Set("hide_ui_during_song", immI.Checked); };
         menu.Items.Add(immI);
+        var snd = new ToolStripMenuItem(Loc.Tr("sounds")) { Checked = Sfx.Enabled, CheckOnClick = true };
+        snd.CheckedChanged += (_, _) => { Sfx.Enabled = snd.Checked; Cfg.Set("sounds", snd.Checked); Sfx.Play("on"); }; menu.Items.Add(snd);
+        if (WordTiming.Ready)
+        {
+            var wt = new ToolStripMenuItem(Loc.Tr("word_timing")) { Checked = WordTiming.Enabled, CheckOnClick = true };
+            wt.CheckedChanged += (_, _) => { WordTiming.Switch(wt.Checked); Cfg.Set("word_timing", wt.Checked); Program.ReloadLyrics = true; Program.Log("words: " + (wt.Checked ? "on" : "off")); }; menu.Items.Add(wt);
+        }
         var lang = new ToolStripMenuItem(Loc.Tr("language"));
         string saved = Cfg.Load()["language"]?.GetValue<string>() ?? "auto";
         var la = new ToolStripMenuItem(Loc.Tr("language_auto")) { Checked = saved == "auto" }; la.Click += (_, _) => SetLanguage("auto"); lang.DropDownItems.Add(la);
@@ -80,7 +87,7 @@ static class Tray
         var auto = new ToolStripMenuItem(Loc.Tr("autostart")) { Checked = Autostart.IsOn(), CheckOnClick = true, Enabled = Program.RunArgs.Length == 3 };
         auto.CheckedChanged += (_, _) => SetAutoStart(auto.Checked);
         menu.Items.Add(auto);
-        menu.Items.Add(Loc.Tr("open_log"), null, (_, _) => System.Diagnostics.Process.Start("explorer.exe", Cfg.Dir));
+        menu.Items.Add(Loc.Tr("open_log"), null, (_, _) => System.Diagnostics.Process.Start(Path.Combine(Safe.Win, "explorer.exe"), Cfg.Dir));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(Loc.Tr("exit"), null, (_, _) => { Program.SetWall(false); ni.Visible = false; Program.Log("exit from tray"); Environment.Exit(0); });
         return menu;
@@ -94,7 +101,7 @@ static class Tray
             Application.EnableVisualStyles();
             ni = new NotifyIcon { Icon = MakeIcon(), Text = Loc.Tr("tip"), Visible = true };
             ni.ContextMenuStrip = Build();
-            ni.DoubleClick += (_, _) => { wallOn = !wallOn; Program.SetWall(wallOn); ni.ContextMenuStrip = Build(); };
+            ni.DoubleClick += (_, _) => { wallOn = !wallOn; Sfx.Play(wallOn ? "on" : "off"); Program.SetWall(wallOn); ni.ContextMenuStrip = Build(); };
             Application.Run();
         }) { IsBackground = true, Name = "tray" };
         t.SetApartmentState(ApartmentState.STA); t.Start();

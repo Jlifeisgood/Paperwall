@@ -15,13 +15,13 @@ static class Weather
         ReadCity(); try { if (File.Exists(F)) Apply(File.ReadAllText(F)); } catch { }
         _ = Task.Run(async () =>
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 256 * 1024 };
             while (true)
             {
                 try
                 {
                     ReadCity(); if (double.IsNaN(Lat) || double.IsNaN(Lon)) { await Task.Delay(TimeSpan.FromMinutes(1)); continue; }
-                    var s = await http.GetStringAsync(FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={Lat}&longitude={Lon}&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto"));
+                    var s = await http.GetStringAsync(FormattableString.Invariant($"https://api.open-meteo.com/v1/forecast?latitude={Math.Round(Lat, 1)}&longitude={Math.Round(Lon, 1)}&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto"));
                     Apply(s); File.WriteAllText(F, s); Program.Log($"погода: {Temp:0}°, код {Code}");
                     await Task.Delay(TimeSpan.FromMinutes(20));
                 }

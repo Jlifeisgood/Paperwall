@@ -6,14 +6,18 @@ using System.Linq;
 // Общая основа стилей текста песни
 public abstract partial class StyleBase : Control
 {
-    public LyricsEngine Engine = null!; public string SongKey = ""; public Color Neon = Colors.White; public float Beat; public long OnsetMs;
+    public LyricsEngine Engine = null!; public string SongKey = ""; public Color Neon = Colors.White; public float Beat, Fade; public long OnsetMs;
     public bool Mono; public Texture2D? Cover; public string Artist = "", Title = "";
     protected static SystemFont MakeFont(int weight, params string[] names) => Ui.F(weight, names);
-    protected float Tw(Font f, string t, float px) => f.GetStringSize(t, HorizontalAlignment.Left, -1, (int)MathF.Max(4, px)).X;
+    protected float Tw(Font f, string t, float px) => Ui.W(f, t, px);
     protected void T(Font f, string t, float px, Vector2 p, Color c) => DrawString(f, p, t, HorizontalAlignment.Left, -1, (int)MathF.Max(4, px), c);
     protected void TS(Font f, string t, float px, Vector2 p, Color c, float sh) { T(f, t, px, p + new Vector2(0, sh), new Color(0, 0, 0, 0.45f * c.A)); T(f, t, px, p, c); }
     public override void _Ready() { MouseFilter = MouseFilterEnum.Ignore; }
-    public override void _Process(double delta) { if (Visible) QueueRedraw(); }
+    public override void _Process(double delta) { if (Visible && Changed()) QueueRedraw(); }
+    protected virtual bool Changed() => true;   // modes that stand still between the words say so
+    // what is on the screen depends only on this (and on the running movement)
+    (object lines, int idx, int upto, bool started, string song) drawnState;
+    protected bool NewState() { if (Engine?.Lines == null) { bool had = drawnState.lines != null; drawnState = default; return had; } var (_, upto, started, _) = Tick(); var n = ((object)Engine.Lines, Engine.Idx, upto, started, SongKey); if (n == drawnState) return false; drawnState = n; return true; }
     protected static float BackOut(float k) { const float c1 = 1.70158f, c3 = c1 + 1; return 1 + c3 * MathF.Pow(k - 1, 3) + c1 * MathF.Pow(k - 1, 2); }
 
     // слова текущей строки и сколько из них уже спето
@@ -147,7 +151,8 @@ public partial class StackLayer : StyleBase
 // ---------- книга: слова песни спрятаны в странице, выделяются маркером по мере пения ----------
 public partial class BookLayer : StyleBase
 {
-    Font reg = null!, bold = null!; string song = ""; float? cam; double lastT; Dictionary<string, double> born = new();
+    Font reg = null!, bold = null!; string song = ""; float? cam; double lastT, wordAt; float camLeft; Dictionary<string, double> born = new();
+    protected override bool Changed() => NewState() || camLeft > 0.05f || Time.GetTicksMsec() - wordAt < 230;
     static readonly string[] Txt = ("The evening came slowly over the river and the lamps along the bridge were lit one by one. Nobody on the street seemed to notice how quiet the city had become, how the wind had settled in the trees. She kept the letter folded in her coat for three days before she finally opened it at the station. There was a smell of rain in the air, and somewhere far away a radio was playing an old song. He remembered the summer they had spent by the sea, the long afternoons and the warm sand under their feet. The train was late again, so the passengers stood along the platform watching the empty rails. In the morning the fog lifted from the fields and the whole valley appeared, green and silent. Every window in the house was open, and the curtains moved as if someone had just walked past them. They talked until the candles burned down, and neither of them wanted to be the first to leave. Outside the snow kept falling, covering the roofs, the cars and the small garden behind the fence. The old clock in the hall struck midnight, and for a moment the whole street seemed to hold its breath. When the music stopped, the crowd stayed where it was, as though waiting for something more to happen.").Split(' ', StringSplitOptions.RemoveEmptyEntries);
     public override void _Ready() { base._Ready(); reg = MakeFont(400, "Georgia", "Times New Roman"); bold = MakeFont(700, "Georgia", "Times New Roman"); }
     static IEnumerable<string> Filler(int row, int n) { int N = Txt.Length, st = (((row * 53 + 11) % N) + N) % N; for (int i = 0; i < n; i++) yield return Txt[(st + i) % N]; }
@@ -158,9 +163,9 @@ public partial class BookLayer : StyleBase
         if (SongKey != song) { song = SongKey; cam = null; born.Clear(); }
         float Fb = MathF.Round(H * 0.072f), lh = Fb * 1.36f; int idx = Engine.Idx;
         var (all, upto, started, _) = Tick();
-        for (int i = 0; i <= upto; i++) { string k = idx + "|" + i; if (!born.ContainsKey(k)) born[k] = now; }
+        for (int i = 0; i <= upto; i++) { string k = idx + "|" + i; if (!born.ContainsKey(k)) born[k] = wordAt = now; }
         DrawRect(new Rect2(0, 0, W, H), new Color("#e4e9ed"));
-        float target = (started ? idx : Math.Max(0, idx - 1)) * 2 * lh; cam ??= target; cam += (target - cam.Value) * (1 - MathF.Exp(-dt / 160));
+        float target = (started ? idx : Math.Max(0, idx - 1)) * 2 * lh; cam ??= target; cam += (target - cam.Value) * (1 - MathF.Exp(-dt / 160)); camLeft = MathF.Abs(target - cam.Value);
         DrawSetTransformMatrix(new Transform2D(-0.012f, Vector2.One, 0, new Vector2(0, H * 0.5f - cam.Value)));
         int r0 = (int)MathF.Floor((cam.Value - H * 0.62f) / lh), r1 = (int)MathF.Ceiling((cam.Value + H * 0.62f) / lh); float sp = Tw(reg, " ", Fb);
         for (int r = r0; r <= r1; r++)
@@ -238,9 +243,7 @@ public partial class ChatLayer : StyleBase
             DrawSetTransformMatrix(new Transform2D(0, new Vector2(sc, sc), 0, new Vector2(ox, oy) - new Vector2(ox, oy) * sc));
             bool live = b.I == idx && !b.Typing;
             var fill = b.Side == 1 ? new Color(0.1f, 0.5f, 1f, 0.97f * al) : new Color(0.15f, 0.15f, 0.17f, 0.94f * al);
-            var sb = new StyleBoxFlat { BgColor = fill, ShadowColor = live ? new Color(Neon, 0.55f * al) : new Color(0, 0, 0, 0.35f * al), ShadowSize = (int)(F * (live ? 0.8f + Beat * 0.5f : 0.4f)) };
-            sb.SetCornerRadiusAll((int)MathF.Min(rad, b.H / 2));
-            DrawStyleBox(sb, new Rect2(x, y, bw, b.H));
+            Ui.Box(this, new Rect2(x, y, bw, b.H), fill, (int)MathF.Min(rad, b.H / 2), null, (int)(F * (live ? 0.8f + Beat * 0.5f : 0.4f)), live ? new Color(Neon, 0.55f * al) : new Color(0, 0, 0, 0.35f * al), 8);
             if (b.Typing) for (int d = 0; d < 3; d++) { float ph = (float)now * 0.006f - d * 0.9f, s = MathF.Max(0, MathF.Sin(ph)); DrawCircle(new Vector2(x + padX + F * 0.25f + d * F * 0.7f, y + b.H / 2 - s * F * 0.18f), F * 0.17f, new Color(0.9f, 0.9f, 0.93f, al * (0.45f + 0.55f * s))); }
             else foreach (var (t, wx, row, wi) in b.Words) { bool sung = !live || wi <= upto; T(font, t, F, new Vector2(x + padX + wx, y + padY + row * lh + F * 0.98f), new Color(0.96f, 0.96f, 0.97f, al * (sung ? 1 : 0.38f))); }
         }
@@ -251,7 +254,8 @@ public partial class ChatLayer : StyleBase
 // ---------- как в Spotify: все строки столбцом, текущая яркая и крупная, остальные приглушены, плавная прокрутка ----------
 public partial class SpotifyLayer : StyleBase
 {
-    Font font = null!; string song = ""; float? scroll; double lastT; float layFs, layW;
+    Font font = null!; string song = ""; float? scroll; double lastT; float layFs, layW, left;
+    protected override bool Changed() => NewState() || left > 0.05f;
     class LL { public List<(string t, float x, int row)> Words = new(); public int Rows; public float Y, H; }
     List<LL>? lay;
     public override void _Ready() { base._Ready(); font = MakeFont(800, "Segoe UI Variable Display", "Segoe UI", "Arial"); }
@@ -275,7 +279,7 @@ public partial class SpotifyLayer : StyleBase
         if (SongKey != song) { song = SongKey; lay = null; scroll = null; }
         if (lay == null || lay.Count != Engine.Lines.Count || MathF.Abs(layFs - fs) > 0.5f || MathF.Abs(layW - maxW) > 1) Layout(fs, maxW);
         var (all, upto, started, _) = Tick(); int idx = Math.Max(0, Engine.Idx); if (idx >= lay!.Count) return;
-        float target = lay[idx].Y - H * 0.38f; scroll ??= target; scroll += (target - scroll.Value) * (1 - MathF.Exp(-dt / 220));
+        float target = lay[idx].Y - H * 0.38f; scroll ??= target; scroll += (target - scroll.Value) * (1 - MathF.Exp(-dt / 220)); left = MathF.Abs(target - scroll.Value);
         float x0 = W * 0.27f;
         for (int i = 0; i < lay.Count; i++)
         {
