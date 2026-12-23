@@ -31,6 +31,7 @@ static class Autostart
                 <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
                 <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
                 <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+                <Priority>5</Priority>
               </Settings>
               <Actions Context="Author"><Exec><Command>{E(exe)}</Command>{(args == "" ? "" : $"<Arguments>{E(args)}</Arguments>")}</Exec></Actions>
             </Task>

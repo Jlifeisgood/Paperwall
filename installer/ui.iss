@@ -208,7 +208,7 @@ begin
     if (WizardForm.CurPageID = wpPreparing) and WizardForm.PreparingErrorBitmapImage.Visible then begin Pane.Visible := False; WizardForm.CancelButton.TabStop := True; exit; end;   { a message of Setup: show its own page }
     { drawing takes at most half of the time, the installation goes first }
     if UiTicks - LastTick < Cost * 2 then exit; Dt := Secs(LastTick); LastTick := UiTicks; if Dt > 0.1 then Dt := 0.1;
-    if not WasUp then begin WasUp := True; Snd('start'); end;
+    if not WasUp then WasUp := True;
     Hot := hNone; if UiForeground = WizardForm.Handle then if UiMouse(X, Y) then Hot := Hit(X, Y); if Hot = hNone then Pane.Cursor := crDefault else Pane.Cursor := crHand;
     for I := 1 to 6 do begin if I = Hot then V := 1 else V := 0; Hov[I] := Hov[I] + (V - Hov[I]) * (1 - Fade(-Dt * 14)); end;
     if CkAuto.Checked then V := 1 else V := 0; TgA := TgA + (V - TgA) * (1 - Fade(-Dt * 16)); if CkDesk.Checked then V := 1 else V := 0; TgD := TgD + (V - TgD) * (1 - Fade(-Dt * 16));

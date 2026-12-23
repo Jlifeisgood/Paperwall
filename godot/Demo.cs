@@ -25,6 +25,7 @@ public partial class Main
         foreach (var s in styles.Values) { s.SongKey = songKey; s.Artist = curArtist; s.Title = curTitle; }
         if (Array.IndexOf(args, "--ru") >= 0) { demoLang = "ru"; curArtist = "Демо Артист"; curTitle = "Бумажное небо"; }
         foreach (var a in args) if (a.StartsWith("--made=")) { var t0 = Time.GetTicksUsec(); img = MadeCover(a[7..]); GD.Print($"made cover {(Time.GetTicksUsec() - t0) / 1000} ms"); SetCover(img); }
+        foreach (var a in args) if (a.StartsWith("--cover=")) { var by = System.IO.File.ReadAllBytes(a[8..]); img = new Image(); if (by[0] == 0x89) img.LoadPngFromBuffer(by); else img.LoadJpgFromBuffer(by); SetCover(img); }
         if (Array.IndexOf(args, "--mono") >= 0) { img.AdjustBcs(0.8f, 1.1f, 0f); SetCover(img); }
         songKey = curArtist + "|" + curTitle; foreach (var s in styles.Values) { s.SongKey = songKey; s.Artist = curArtist; s.Title = curTitle; }
         string[] txt = demoLang == "ru" ? new[] {

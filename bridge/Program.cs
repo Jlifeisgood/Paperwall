@@ -204,7 +204,7 @@ class Program
             if (Cfg.Load()["welcomed"] != null) { greeted = true; return; }
             if (!System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Any(e => e.Port == Wall.Port)) { seenFor = 0; return; }   // not ready to listen yet
             if (++seenFor < 5) return;
-            greeted = true; var c = JsonSerializer.SerializeToUtf8Bytes(new { key = Key, welcome = true }); udp.Send(c, c.Length, Wall); Sfx.Play("welcome"); Cfg.Set("welcomed", true); Log("greeting shown");
+            greeted = true; var c = JsonSerializer.SerializeToUtf8Bytes(new { key = Key, welcome = true }); udp.Send(c, c.Length, Wall); Cfg.Set("welcomed", true); Log("greeting shown");
         }
         catch (Exception e) { greeted = true; Log("greeting: " + e.Message); }
     }
@@ -265,6 +265,8 @@ class Program
         singleInstance = new Mutex(true, @"Local\PaperwallBridge", out bool firstInstance); if (!firstInstance) return;
         Directory.CreateDirectory(Dir); Cfg.Migrate(); try { debugLog = Cfg.Load()["debug_log"]?.GetValue<bool>() ?? false; } catch { }
         Log("мост запущен");
+        // Task Scheduler starts programs below normal priority and the wallpaper inherits it: on a fully loaded PC it then waits for minutes even to start
+        try { using var me = System.Diagnostics.Process.GetCurrentProcess(); if (me.PriorityClass is System.Diagnostics.ProcessPriorityClass.BelowNormal or System.Diagnostics.ProcessPriorityClass.Idle) { me.PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal; Log("priority raised to normal"); } } catch (Exception e) { Log("priority: " + e.Message); }
         // сторож: --run "<godot.exe>" "<папка проекта>" — запускает Godot и перезапускает при падении (не чаще 4 раз за 2 минуты)
         // без аргументов: рядом лежит Paperwall-Wallpaper.exe (релизная сборка) — запускаем его под сторожем
         var sibling = Path.Combine(AppContext.BaseDirectory, "Paperwall-Wallpaper.exe");

@@ -7,18 +7,26 @@ using System.Linq;
 // (at a line start). The deck is kept between runs. Tempo only rules out bad fits; without lyrics the cover modes are used.
 public partial class Main
 {
-    static readonly string[] AllModes = { "spotify", "neon", "poster", "karaoke", "vinyl", "duo", "terminal", "stack", "pulse", "book", "chat" }, NoLyricModes = { "vinyl", "pulse" };
+    static readonly string[] AllModes = { "grains", "horizon", "spotify", "neon", "poster", "karaoke", "vinyl", "duo", "terminal", "stack", "pulse", "book", "chat" }, NoLyricModes = { "grains", "horizon", "vinyl", "pulse" };
     static readonly string Kp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "modes.json");
     List<string> deck; string modeSong = "", chosen = "", lastMode = ""; bool chosenLyr, byHand; double chosenAt, songAt, wps; int chosenLine; double modeChange = 60; readonly Random rng = new();
 
     bool Fits(string m) => m switch { "book" => wps < 2.8, "poster" => wps > 0.9, "terminal" => wps > 0.8, _ => true };
     string Draw(Func<string, bool> ok)
     {
-        if (deck == null) { try { deck = System.Text.Json.JsonSerializer.Deserialize<List<string>>(System.IO.File.ReadAllText(Kp)).Where(AllModes.Contains).ToList(); } catch { deck = new(); } }
+        if (deck == null) { try { deck = System.Text.Json.JsonSerializer.Deserialize<List<string>>(System.IO.File.ReadAllText(Kp)).Where(AllModes.Contains).ToList(); } catch { deck = new(); } Newcomers(); }
         string m = deck.FirstOrDefault(x => ok(x) && x != lastMode);
         if (m == null) { deck.AddRange(AllModes.OrderBy(_ => rng.Next()).Where(x => !deck.Contains(x))); m = deck.FirstOrDefault(x => ok(x) && x != lastMode) ?? "spotify"; }
         deck.Remove(m); lastMode = m; if (!demo) try { System.IO.File.WriteAllText(Kp, System.Text.Json.JsonSerializer.Serialize(deck)); } catch { }
         return m;
+    }
+    // modes that this computer has not seen yet come first, not after the whole old deck
+    static readonly string Np = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Kp)!, "modes-known.json"), First11 = "spotify neon poster karaoke vinyl duo terminal stack pulse book chat";
+    void Newcomers()
+    {
+        List<string> known; try { known = System.Text.Json.JsonSerializer.Deserialize<List<string>>(System.IO.File.ReadAllText(Np)); } catch { known = System.IO.File.Exists(Kp) ? First11.Split(' ').ToList() : AllModes.ToList(); }
+        foreach (var n in AllModes) if (!known.Contains(n)) { deck.Remove(n); deck.Insert(0, n); GD.Print("new mode: " + n); }
+        if (!demo) try { System.IO.File.WriteAllText(Np, System.Text.Json.JsonSerializer.Serialize(AllModes)); } catch { }
     }
     static double WordsPerSecond(List<LLine> l)
     {
@@ -35,7 +43,7 @@ public partial class Main
         else if (chosen != "" && lyr && !byHand && playing && modeChange > 0 && nowMs - chosenAt > modeChange * 1000 && engine.Idx != chosenLine && engine.Current?.Text != "" && AutoNow) Choose(nowMs, lyr);
         chosenLine = engine.Idx;
         string eff = byHand ? chosen : styleSetting != "auto" ? styleSetting : artistStyles.TryGetValue(curArtist, out var o) ? o : chosen;
-        if (!lyr && !NoLyricModes.Contains(eff) && lyrDone) eff = NoLyricModes[Math.Abs(songKey.GetHashCode()) % 2];
+        if (!lyr && !NoLyricModes.Contains(eff) && lyrDone) eff = NoLyricModes[Math.Abs(songKey.GetHashCode()) % NoLyricModes.Length];
         if (eff == "") eff = style; if (!styles.ContainsKey(eff)) eff = "spotify";
         if (eff != style) { style = eff; ApplyStyle(); }
         var first = lyr ? engine.Lines.FirstOrDefault(l => l.Text != "") : null;

@@ -20,7 +20,7 @@ public abstract partial class LineStyle : StyleBase
         bool blank = Engine.Current != null && Engine.Current.Text == ""; Fade += ((blank || Cur == null ? 0 : 1) - Fade) * (1 - MathF.Exp(-Dt * (blank ? 2.5f : 14)));
         return Math.Min(Born.Count - 1, (Cur?.Count ?? 0) - 1);
     }
-    protected float Since(int i) => i < Born.Count ? (float)((Now - Born[i]) / 1000) : -1;
+    protected float Since(int i) => i >= 0 && i < Born.Count ? (float)((Now - Born[i]) / 1000) : -1;
     protected LLine Next() { int n = Math.Max(0, Engine.Idx + 1); while (n < Engine.Lines!.Count && Engine.Lines[n].Text == "") n++; return n < Engine.Lines.Count ? Engine.Lines[n] : null; }
     // line breaking; the size shrinks until the text fits into maxRows
     protected (float fs, List<(int i, float x, int row)> at, List<float> width) Wrap(Font f, IList<string> w, float fs, float maxW, int maxRows)

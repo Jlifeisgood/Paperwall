@@ -45,7 +45,7 @@ public partial class Main
         // дроп: резкий скачок громкости после спокойного участка
         lvFast += (level - lvFast) * Mathf.Min(1f, dt * 8f); lvSlow += (level - lvSlow) * Mathf.Min(1f, dt * 0.25f);
         if (playing && nowMs > dropCool && lvFast > lvSlow * 1.8f && lvFast > 0.15f && lvSlow > 0.03f) { dropV = 1f; dropCool = nowMs + 10000; GD.Print("дроп"); }
-        dropV = Mathf.Max(0f, dropV - dt / 1.4f); Put(uDrop, dropV);
+        dropV = Mathf.Max(0f, dropV - dt / 1.4f); Put(uDrop, dropV); GrainsLayer.Drop = dropV; GrainsLayer.Clock = tm;
         PickMode(nowMs);
     }
 }

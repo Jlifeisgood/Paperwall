@@ -153,7 +153,7 @@ public partial class Main : Control
         bg.Material = mat; AddChild(bg);
         poster = new PosterLayer();
         styles["poster"] = poster; styles["duo"] = new DuoLayer(); styles["stack"] = new StackLayer(); styles["book"] = new BookLayer(); styles["chat"] = new ChatLayer(); styles["spotify"] = new SpotifyLayer();
-        styles["neon"] = new NeonLayer(); styles["karaoke"] = new KaraokeLayer(); styles["vinyl"] = new VinylLayer(); styles["terminal"] = new TerminalLayer(); styles["pulse"] = new PulseLayer();
+        styles["neon"] = new NeonLayer(); styles["karaoke"] = new KaraokeLayer(); styles["vinyl"] = new VinylLayer(); styles["terminal"] = new TerminalLayer(); styles["pulse"] = new PulseLayer(); styles["grains"] = new GrainsLayer(); styles["horizon"] = new HorizonLayer();
         foreach (var s in styles.Values) { s.Engine = engine; s.SetAnchorsPreset(LayoutPreset.FullRect); s.Modulate = new Color(1, 1, 1, 0); AddChild(s); s.Visible = false; s.SetProcess(false); }
         ApplyStyle();
         precip = new PrecipLayer(); precip.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(precip);
