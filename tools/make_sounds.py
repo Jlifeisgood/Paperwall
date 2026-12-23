@@ -33,8 +33,6 @@ def save(s, db, *paths):
         with wave.open(p, 'wb') as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(s, -1, 1)*32767).astype('<i2').tobytes())
         print(f'{os.path.relpath(p, ROOT):34} {len(s)/SR:.2f} s  peak {db} dB  {os.path.getsize(p)//1024} KB')
 n = N; B = 'bridge/sounds/'; I = 'installer/sounds/'
-save(room(mix(.5, (0, mallet(n['E5'], v=.8)), (.075, mallet(n['B5'])))), -9, B+'play.wav')
-save(room(mix(.5, (0, mallet(n['B5'], v=.8)), (.075, mallet(n['E5'])))), -10, B+'pause.wav')
 save(room(mix(.5, (0, air(.26, 700, 2600, .5, -.8, .8)), (.10, mallet(n['A5'], v=.8, pan=.4)))), -10, B+'next.wav')
 save(room(mix(.5, (0, air(.26, 2600, 700, .5, .8, -.8)), (.10, mallet(n['Fs5'], v=.8, pan=-.4)))), -10, B+'prev.wav')
 save(room(mix(.8, (0, mallet(n['A4'], v=.7, pan=-.4)), (.055, mallet(n['Cs5'], v=.75)), (.11, mallet(n['E5'], v=.8, pan=.2)), (.165, mallet(n['A5'], .6, pan=.5))), .7, .24), -10, B+'mode.wav')

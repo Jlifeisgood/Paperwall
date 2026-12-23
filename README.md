@@ -20,7 +20,7 @@ Built as a light replacement for Lively: about 2 % CPU and ~120 MB of RAM while 
 - During a song, desktop icons and the taskbar can hide when the desktop is empty (move the cursor to the bottom or left edge to bring them back).
 - Tray icon: on/off, lyric style, autostart, exit. A watchdog restarts the wallpaper if it crashes.
 - Motion with a purpose: at start the picture opens from the play button out of your ordinary Windows wallpaper and on exit closes back into it, a wave runs from the button you press, the title and cover slide when the track changes, the clock digits roll, a pause makes everything quieter. Each one ends and then costs nothing.
-- Short, quiet interface sounds, only in answer to your own click (tray menu → Sounds). They are left out of the beat detection.
+- Short, quiet interface sounds, only in answer to your own click (tray menu → Sounds); play and pause are silent. They are left out of the beat detection.
 - Black-and-white covers stay neutral and dark instead of inventing a color.
 
 ## Screenshots

@@ -212,7 +212,7 @@ static class Buttons
     static async Task Press(int b)
     {
         LastBtn = b; LastBtnAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        try { Sfx.Play(b switch { 1 => "prev", 3 => "next", 4 => "mode", 5 => "down", 6 => "up", _ => Session()?.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing ? "pause" : "play" }); } catch { }
+        if (b switch { 1 => "prev", 3 => "next", 4 => "mode", 5 => "down", 6 => "up", _ => null } is string snd) Sfx.Play(snd);   // play and pause are silent: the music itself is the answer
         if (b == 4) return;                                             // next mode: handled by the wallpaper itself
         if (b >= 5) { Tray.Nudge(b == 5 ? -0.25 : 0.25); return; }      // lyrics earlier / later for this song
         try
