@@ -27,7 +27,8 @@ public partial class Main
     void ExtraFps()
     {
         int want = gamePaused ? 4 : (cpuSys > ecoLimit ? 15 : (cpuSys < ecoLimit - 10 ? 30 : (fpsNow == 15 ? 15 : 30)));
-        if (want != fpsNow) { fpsNow = want; Engine.MaxFps = want; if (!gamePaused) GD.Print("кадры: " + want); }
+        if (want != fpsNow) { fpsNow = want; if (!gamePaused) GD.Print("кадры: " + want); }
+        int now = want == 30 && style == "clip" && ClipLayer.Busy ? 60 : want; if (Engine.MaxFps != now) Engine.MaxFps = now;   // a flying camera needs smooth steps, the rest of the time 30 are enough
     }
     float tbTarget = 0.043f, tbNow = 0.043f; double sizeLogAt;
     // Pause = render at 4 FPS and keep the window visible (the last frame stays on screen, so there is never a blank desktop when a covering window goes away)

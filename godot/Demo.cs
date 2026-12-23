@@ -38,6 +38,10 @@ public partial class Main
             "Every window learns the color of the night", "We keep the engine humming low and slow", "Neon on the edges where the quiet colors grow" };
         var lines = new List<LLine>(); double t = 6;
         foreach (var s in txt) { lines.Add(new LLine { T = t, Text = s }); t += 3.6; }
+        ClipLayer.Check = true;
+        foreach (var a in args) if (a.StartsWith("--layout=")) ClipLayer.Only = int.Parse(a[9..]);
+        foreach (var a in args) if (a.StartsWith("--lyrics=")) { engine.Load(a[9..], true); lines = engine.Lines; }
+        foreach (var a in args) if (a.StartsWith("--pos=")) demoPos = double.Parse(a[6..], System.Globalization.CultureInfo.InvariantCulture);
         demoLines = lines; engine.Lines = Array.IndexOf(args, "--nolyrics") >= 0 ? null : lines; engine.Approx = false;
         posS = demoPos; posAtMs = Time.GetUnixTimeFromSystem() * 1000; endS = 180; playing = true;
         clock.Temp = 4; clock.Code = 3; clock.City = demoLang == "ru" ? "Город" : "City"; noMusic = Array.IndexOf(args, "--idle") >= 0; bass = 0.5f; tbNow = tbTarget = 0f; dock.Playing = true; lyrDone = true; clock.Lang = demoLang; if (noMusic) { songKey = ""; engine.Lines = null; dock.Playing = playing = false; }

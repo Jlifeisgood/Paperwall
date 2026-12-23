@@ -20,6 +20,9 @@ public abstract partial class StyleBase : Control
     protected bool NewState() { if (Engine?.Lines == null) { bool had = drawnState.lines != null; drawnState = default; return had; } var (_, upto, started, _) = Tick(); var n = ((object)Engine.Lines, Engine.Idx, upto, started, SongKey); if (n == drawnState) return false; drawnState = n; return true; }
     protected static float BackOut(float k) { const float c1 = 1.70158f, c3 = c1 + 1; return 1 + c3 * MathF.Pow(k - 1, 3) + c1 * MathF.Pow(k - 1, 2); }
 
+    // right-to-left writing; letters that change with their neighbours must not be drawn one by one
+    protected static bool Rtl(string s) { foreach (var c in s) if (c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE70' and <= '\uFEFC') return true; return false; }
+    protected static bool Joined(string s) { foreach (var c in s) if (c is >= '\u0300' and <= '\u036F' or >= '\u0590' and <= '\u10FF' or >= '\u1780' and <= '\u18AF' or >= '\uD800' and <= '\uDFFF' or >= '\uFB1D' and <= '\uFDFF' or >= '\uFE00' and <= '\uFEFC' or '\u200D') return true; return false; }
     // слова текущей строки и сколько из них уже спето
     protected (List<LWord>? all, int upto, bool started, long nowMs) Tick()
     {
@@ -40,7 +43,7 @@ public abstract partial class StyleBase : Control
         foreach (var row in rows)
         {
             float total = row.Sum(i => Tw(f, all[i].Text, fs)) + sp * (row.Count - 1), x = (W - total) / 2;
-            foreach (int i in row) { bool sung = i <= upto; TS(f, all[i].Text, fs, new Vector2(x, ry), new Color(col, sung ? 1f : 0.42f), fs * 0.06f); x += Tw(f, all[i].Text, fs) + sp; }
+            bool rtl = row.Any(i => Rtl(all[i].Text)); foreach (int i in row) { bool sung = i <= upto; TS(f, all[i].Text, fs, new Vector2(rtl ? W - x - Tw(f, all[i].Text, fs) : x, ry), new Color(col, sung ? 1f : 0.42f), fs * 0.06f); x += Tw(f, all[i].Text, fs) + sp; }
             ry += fs * 1.25f;
         }
     }
@@ -166,16 +169,17 @@ public partial class BookLayer : StyleBase
             if (!isLyric) { Fill(40); continue; }
             Fill(2 + ((r * 7) % 4));
             var lw = li == idx && all != null ? all.Select(w => w.Text).ToList() : System.Text.RegularExpressions.Regex.Replace(Engine.Lines[li].Text, "<[^>]*>", "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+            bool rtl = lw.Any(Rtl); float x0 = x, all0 = lw.Sum(w => Tw(bold, w, Fb) + sp) - sp;
             for (int i = 0; i < lw.Count; i++)
             {
-                float ww = Tw(bold, lw[i], Fb); bool sung = li < idx || i <= upto;
+                float ww = Tw(bold, lw[i], Fb), X = rtl ? 2 * x0 + all0 - x - ww : x; bool sung = li < idx || i <= upto;
                 if (sung)
                 {
                     float kk = li < idx || !born.TryGetValue(li + "|" + i, out var t0) ? 1 : Math.Min(1, (float)((now - t0) / 170));
-                    float hx = x - sp * 0.35f, hy = y - Fb * 0.8f, hw = (ww + sp * 0.7f) * kk, hh = Fb * 1.02f;
+                    float hx = X - sp * 0.35f + (rtl ? (ww + sp * 0.7f) * (1 - kk) : 0), hy = y - Fb * 0.8f, hw = (ww + sp * 0.7f) * kk, hh = Fb * 1.02f;
                     if (hw > 8) DrawColoredPolygon(new[] { new Vector2(hx + 4, hy + 2), new Vector2(hx + hw, hy), new Vector2(hx + hw - 3, hy + hh), new Vector2(hx, hy + hh - 2) }, new Color(0.87f, 1f, 0.19f, li == idx ? 0.92f : 0.55f));
                 }
-                T(bold, lw[i], Fb, new Vector2(x, y), sung ? new Color(0.08f, 0.09f, 0.12f, 0.95f) : new Color(0.157f, 0.2f, 0.25f, 0.55f)); x += ww + sp;
+                T(bold, lw[i], Fb, new Vector2(X, y), sung ? new Color(0.08f, 0.09f, 0.12f, 0.95f) : new Color(0.157f, 0.2f, 0.25f, 0.55f)); x += ww + sp;
             }
             Fill(30);
         }
@@ -196,7 +200,7 @@ public partial class ChatLayer : StyleBase
     {
         float sp = Tw(font, " ", F), rw = 0; int row = 0, i = 0; float wmax = 0;
         foreach (var w in text.Split(' ', StringSplitOptions.RemoveEmptyEntries)) { float ww = Tw(font, w, F); if (rw > 0 && rw + sp + ww > maxW) { row++; rw = 0; } float x = rw == 0 ? 0 : rw + sp; b.Words.Add((w, x, row, i++)); rw = x + ww; wmax = Math.Max(wmax, rw); }
-        b.Rows = row + 1; b.Wd = wmax;
+        b.Rows = row + 1; b.Wd = wmax; if (Rtl(text)) b.Words = b.Words.Select(q => (q.t, wmax - q.x - Tw(font, q.t, F), q.row, q.i)).ToList();
     }
     public override void _Draw()
     {
@@ -241,56 +245,59 @@ public partial class ChatLayer : StyleBase
 }
 
 // ---------- как в Spotify: все строки столбцом, текущая яркая и крупная, остальные приглушены, плавная прокрутка ----------
-public partial class SpotifyLayer : StyleBase
+public partial class SpotifyLayer : LineStyle
 {
-    Font font = null!; string song = ""; float? scroll; double lastT; float layFs, layW, left;
-    protected override bool Changed() => NewState() || left > 0.05f;
-    class LL { public List<(string t, float x, int row)> Words = new(); public int Rows; public float Y, H; }
-    List<LL>? lay;
+    Font font = null!; string song = ""; float layFs, layW, left; bool lively; float[] pos = Array.Empty<float>(), vel = Array.Empty<float>(), act = Array.Empty<float>(); bool placed; double drawnAt;
+    // still between the words: nothing is painted again
+    protected override bool Changed() { bool n = NewState(); return n || lively || left > 0.05f || Time.GetTicksMsec() - drawnAt > 900; }
+    class LL { public List<(string t, float x, int row, float w)> Words = new(); public int Rows; public float Y, H, Z = 1; public bool Rtl; }
+    List<LL>? lay; object layOf;
     public override void _Ready() { base._Ready(); font = MakeFont(800, "Segoe UI Variable Display", "Segoe UI", "Arial"); }
     void Layout(float fs, float maxW)
     {
-        lay = new(); float lh = fs * 1.22f, gap = fs * 0.62f, y = 0, sp = Tw(font, " ", fs);
+        lay = new(); float lh = fs * 1.20f, gap = fs * 0.66f, y = 0, sp = Tw(font, " ", fs);
         foreach (var line in Engine.Lines!)
         {
             var l = new LL { Y = y }; string text = System.Text.RegularExpressions.Regex.Replace(line.Text, "<[^>]*>", "").Trim(); if (text == "") text = "♪";
-            float rw = 0; int row = 0;
-            foreach (var w in text.Split(' ', StringSplitOptions.RemoveEmptyEntries)) { float ww = Tw(font, w, fs); if (rw > 0 && rw + sp + ww > maxW) { row++; rw = 0; } float x = rw == 0 ? 0 : rw + sp; l.Words.Add((w, x, row)); rw = x + ww; }
-            l.Rows = row + 1; l.H = l.Rows * lh + 0; y += l.H + gap; lay.Add(l);
+            float rw = 0; int row = 0; var parts = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries); l.Rtl = Rtl(text); l.Z = Math.Min(1, maxW / Math.Max(1, parts.Max(w => Tw(font, w, fs))));
+            foreach (var w in parts) { float ww = Tw(font, w, fs); if (rw > 0 && rw + sp + ww > maxW / l.Z) { row++; rw = 0; } float x = rw == 0 ? 0 : rw + sp; l.Words.Add((w, l.Rtl ? -x - ww : x, row, ww)); rw = x + ww; }
+            l.Rows = row + 1; l.H = l.Rows * lh; y += l.H + gap; lay.Add(l);
         }
-        layFs = fs; layW = maxW;
+        layFs = fs; layW = maxW; layOf = Engine.Lines; if (pos.Length != lay.Count) { pos = new float[lay.Count]; vel = new float[lay.Count]; act = new float[lay.Count]; placed = false; }
     }
     public override void _Draw()
     {
-        if (Engine?.Lines == null) return;
-        double now = Time.GetTicksMsec(); float W = Size.X, H = Size.Y; float dt = (float)Math.Min(60, now - (lastT == 0 ? now : lastT)); lastT = now;
-        float fs = MathF.Round(H * 0.062f), maxW = W * 0.5f, lh = fs * 1.22f;
-        if (SongKey != song) { song = SongKey; lay = null; scroll = null; }
-        if (lay == null || lay.Count != Engine.Lines.Count || MathF.Abs(layFs - fs) > 0.5f || MathF.Abs(layW - maxW) > 1) Layout(fs, maxW);
-        var (all, upto, started, _) = Tick(); int idx = Math.Max(0, Engine.Idx); if (idx >= lay!.Count) return;
-        float target = lay[idx].Y - H * 0.38f; scroll ??= target; scroll += (target - scroll.Value) * (1 - MathF.Exp(-dt / 220)); left = MathF.Abs(target - scroll.Value);
-        float x0 = W * 0.27f;
+        if (Engine?.Lines == null) return; int upto = Follow(); float W = Size.X, H = Size.Y, fs = MathF.Round(H * 0.070f), maxW = W * 0.60f, lh = fs * 1.20f; drawnAt = Now;
+        if (SongKey != song) { song = SongKey; lay = null; placed = false; }
+        if (lay == null || !ReferenceEquals(layOf, Engine.Lines) || MathF.Abs(layFs - fs) > 0.5f || MathF.Abs(layW - maxW) > 1) Layout(fs, maxW);
+        int idx = Math.Clamp(Engine.Idx, 0, lay!.Count - 1); float target = lay[idx].Y + lay[idx].H * 0.5f - H * 0.40f, x0 = W * 0.17f; left = 0; lively = false; if (!placed) { Array.Fill(pos, target); Array.Clear(vel); placed = true; }
+        var hot = Ui.Accent(Neon).Lerp(Colors.White, 0.55f);
         for (int i = 0; i < lay.Count; i++)
         {
-            var l = lay[i]; float y = l.Y - scroll.Value;
-            if (y + l.H < -fs || y > H + fs) continue;
-            bool cur = i == Engine.Idx && started; float d = i - Engine.Idx;
-            float a = cur ? 1f : d < 0 ? Math.Max(0.16f, 0.42f + d * 0.07f) : Math.Max(0.14f, 0.48f - d * 0.08f);
-            float edge = Math.Clamp((y - H * 0.17f) / (H * 0.1f), 0, 1) * Math.Clamp((H * 0.82f - (y + l.H)) / (H * 0.08f), 0, 1); a *= edge; if (a < 0.02f) continue;
-            float sc = cur ? 1f : 0.9f;
-            DrawSetTransformMatrix(new Transform2D(0, new Vector2(sc, sc), 0, new Vector2(x0, y)));
-            for (int k = 0; k < l.Words.Count; k++)
+            // every line hangs on its own spring, the further down, the later it follows
+            float d = i - idx, far = Math.Clamp(d + 1, 0, 7), k = 120 / (1 + far * 0.42f), c = 2 * MathF.Sqrt(k) * 0.80f; if (MathF.Abs(target - pos[i]) > H * 1.5f) { pos[i] = target; vel[i] = 0; }
+            for (int n = 0; n < 2; n++) { vel[i] += ((target - pos[i]) * k - vel[i] * c) * Dt / 2; pos[i] += vel[i] * Dt / 2; }
+            bool cur = i == Engine.Idx && Cur != null; act[i] += ((cur ? 1 : 0) - act[i]) * (1 - MathF.Exp(-Dt * 9)); if (MathF.Abs(d) < 9) left = Math.Max(left, MathF.Abs(target - pos[i]) + MathF.Abs(vel[i]) * 0.02f + MathF.Abs((cur ? 1 : 0) - act[i]) * 3);
+            var l = lay[i]; float y = l.Y - pos[i]; if (y + l.H < -fs || y > H + fs) continue;
+            float a = d < 0 ? Math.Max(0.12f, 0.40f + d * 0.09f) : Math.Max(0.12f, 0.50f - d * 0.09f), edge = Math.Clamp((y + l.H * 0.5f - H * 0.05f) / (H * 0.12f), 0, 1) * Math.Clamp((H * 0.83f - (y + l.H)) / (H * 0.07f), 0, 1); if (act[i] < 0.02f && a * edge < 0.02f) continue;
+            float z = 0.86f + 0.14f * act[i] - Math.Min(0.10f, Math.Max(0, MathF.Abs(d) - 1) * 0.02f); z *= l.Z; DrawSetTransform(new Vector2(l.Rtl ? x0 + maxW : x0, y + l.H * 0.5f), 0, new Vector2(z, z)); float top = -l.H * 0.5f + fs * 0.90f;
+            for (int w = 0; w < l.Words.Count; w++)
             {
-                var (t, wx, row) = l.Words[k]; float alpha = a;
-                if (cur && all != null) alpha = k <= upto ? 1f : 0.45f;
-                TS(font, t, fs, new Vector2(wx, row * lh + fs * 0.9f), new Color(1, 1, 1, alpha), fs * 0.04f);
+                var (t, wx, row, ww) = l.Words[w]; var p = new Vector2(wx, top + row * lh); float rest = Mathf.Lerp(a * edge, 0.42f, act[i]);
+                if (!cur || w >= Cur!.Count) { TS(font, t, fs, p, new Color(1, 1, 1, rest), fs * 0.03f); continue; }
+                float s = Since(w), len = (float)Math.Clamp(Cur[w].T1 - Cur[w].T0, 0.12, 4); bool sung = s >= 0 && w <= upto; if (!sung) { TS(font, t, fs, p, new Color(1, 1, 1, rest), fs * 0.03f); continue; }
+                float fill = s / len, up = -fs * 0.045f * Ui.Ease(s / 0.35f), held = len > 0.5f ? Math.Min(1, (len - 0.45f) / 0.45f) * Math.Min(1, s / 0.25f) * Math.Clamp((len + 0.5f - s) / 0.5f, 0, 1) : 0; if (fill < 1.25f || held > 0) lively = true; else lively |= s < 0.4f;
+                if (fill >= 1.25f && held <= 0) { TS(font, t, fs, p + new Vector2(0, up), Colors.White, fs * 0.04f); continue; }
+                if (Joined(t)) { TS(font, t, fs, p + new Vector2(0, up), new Color(1, 1, 1, rest + (1 - rest) * Math.Clamp(fill * 1.6f, 0, 1)).Lerp(new Color(hot, 1), held * 0.35f), fs * 0.04f); continue; }
+                // light runs through the letters; a long note glows and its letters swell one after another
+                float x = 0; for (int n = 0; n < t.Length; n++)
+                {
+                    int len2 = char.IsHighSurrogate(t[n]) && n + 1 < t.Length ? 2 : 1; string ch = t.Substring(n, len2); float next = Tw(font, t[..(n + len2)], fs), lit = Math.Clamp(fill * (t.Length + 2.2f) / 2.2f - n / 2.2f, 0, 1), swell = held * MathF.Exp(-MathF.Pow((fill * t.Length - n) / 1.6f, 2)); var q = p + new Vector2(x, up * lit - swell * fs * 0.05f);
+                    if (held * lit > 0.03f) for (int r = 5; r >= 1; r--) DrawStringOutline(font, q, ch, HorizontalAlignment.Left, -1, (int)fs, (int)(fs * 0.13f * r), Ui.A(hot, 0.15f / r * held * lit));
+                    T(font, ch, fs, q + new Vector2(0, fs * 0.035f), new Color(0, 0, 0, 0.40f * (rest + (1 - rest) * lit))); T(font, ch, fs, q, new Color(1, 1, 1, rest + (1 - rest) * lit).Lerp(new Color(hot, 1), swell * 0.35f)); x = next; n += len2 - 1;
+                }
             }
         }
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
     }
 }
-
-
-
-
-

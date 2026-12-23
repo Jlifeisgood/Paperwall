@@ -29,7 +29,7 @@ public abstract partial class LineStyle : StyleBase
         {
             var at = new List<(int, float, int)>(); var width = new List<float>(); float x = 0, sp = Tw(f, " ", fs); int row = 0; bool wide = false;
             for (int i = 0; i < w.Count; i++) { float ww = Tw(f, w[i], fs); if (ww > maxW) wide = true; if (x > 0 && x + ww > maxW) { width.Add(x - sp); row++; x = 0; } at.Add((i, x, row)); x += ww + sp; }
-            width.Add(Math.Max(0, x - sp)); if ((width.Count <= maxRows && !wide) || fs < 22) return (fs, at, width); fs = MathF.Round(fs * 0.9f);
+            width.Add(Math.Max(0, x - sp)); if (w.Any(Rtl)) for (int j = 0; j < at.Count; j++) at[j] = (at[j].Item1, width[at[j].Item3] - at[j].Item2 - Tw(f, w[j], fs), at[j].Item3); if ((width.Count <= maxRows && !wide) || fs < 22) return (fs, at, width); fs = MathF.Round(fs * 0.9f);
         }
     }
 }
@@ -90,10 +90,11 @@ public partial class KaraokeLayer : LineStyle
             DrawStringOutline(font, p + new Vector2(0, fs * 0.05f), t, HorizontalAlignment.Left, -1, sz, ol, new Color(0.02f, 0.02f, 0.05f, 0.85f * a));
             float s = upto >= 0 ? Since(i) : -1, len = Cur != null && upto >= 0 && i < Cur.Count ? (float)Math.Clamp(Cur[i].T1 - Cur[i].T0, 0.12, 0.7) : 0.3f, fill = i < upto ? 1 : i == upto ? Math.Clamp(s / len, 0, 1) : 0;
             if (fill <= 0 || fill >= 1) DrawString(font, p, t, HorizontalAlignment.Left, -1, sz, fill >= 1 ? Ui.A(acc, a) : new Color(1, 1, 1, a));
+            else if (Joined(t)) DrawString(font, p, t, HorizontalAlignment.Left, -1, sz, Ui.A(Colors.White.Lerp(acc, fill), a));
             else for (int k = 0; k < t.Length; k++) { float q = Math.Clamp(fill * t.Length - k, 0, 1); DrawString(font, p + new Vector2(Tw(font, t[..k], fs), 0) * (k == 0 ? 0 : 1), t[k].ToString(), HorizontalAlignment.Left, -1, sz, Ui.A(Colors.White.Lerp(acc, q), a)); }
             if (i == upto)
             {
-                float c = p.X + Tw(font, t, fs) / 2; if (ballX < 0 || x == 0 && s < 0.05f) ballX = c; ballX += (c - ballX) * (1 - MathF.Exp(-Dt * 13));
+                float c = p.X + Tw(font, t, fs) / 2; if (ballX < 0 || i == 0 && s < 0.05f) ballX = c; ballX += (c - ballX) * (1 - MathF.Exp(-Dt * 13));
                 float jump = MathF.Abs(MathF.Sin(Math.Clamp(s / 0.42f, 0, 1) * MathF.PI)) * fs * 0.3f, r = H * 0.011f; var b = new Vector2(ballX, p.Y - fs * 0.93f - jump); DrawCircle(b, r * 2, Ui.A(acc, 0.22f * a)); DrawCircle(b, r, new Color(1, 1, 1, a), true, -1, true);
             }
         }

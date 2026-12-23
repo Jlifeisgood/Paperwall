@@ -108,10 +108,11 @@ public partial class PosterLayer : StyleBase
             foreach (var row in rows)
             {
                 float total = row.Sum(i => Measure(all[i].Text, fs).X) + sp * (row.Count - 1), x = (W - total) / 2;
+                bool rtl = row.Any(i => Rtl(all[i].Text));
                 foreach (int i in row)
                 {
                     bool sung = i <= upto;
-                    var p = new Vector2(x, ry);
+                    var p = new Vector2(rtl ? W - x - Measure(all[i].Text, fs).X : x, ry);
                     DrawString(font, p + new Vector2(0, fs * 0.06f), all[i].Text, HorizontalAlignment.Left, -1, (int)fs, new Color(0, 0, 0, sung ? 0.55f : 0.3f));
                     DrawString(font, p, all[i].Text, HorizontalAlignment.Left, -1, (int)fs, new Color(cur, sung ? 1f : 0.42f));
                     x += Measure(all[i].Text, fs).X + sp;
@@ -148,9 +149,10 @@ public partial class PosterLayer : StyleBase
         if (c.Pre.Count > 0)
         {
             float x = left + S * 0.08f;
-            foreach (int j in c.Pre)
+            bool rtl = c.Pre.Any(j => Rtl(w[j].Text));
+            foreach (int j in rtl ? c.Pre.AsEnumerable().Reverse() : c.Pre)
             {
-                double t = Since(j); if (t < 0) continue;
+                double t = Since(j); if (t < 0) { if (rtl) x += Measure(w[j].Text + " ", S * 0.3f).X; continue; }
                 float kk = Math.Min(1, (float)t / 160), e = 1 - MathF.Pow(1 - kk, 3);
                 Shadowed(w[j].Text, S * 0.3f, new Vector2(x - dr * (1 - e) * S * 0.6f, -hs * 0.86f), new Color(cream, fade * e * 0.92f), S * 0.08f);
                 x += Measure(w[j].Text + " ", S * 0.3f).X;

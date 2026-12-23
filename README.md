@@ -1,9 +1,9 @@
 # Paperwall — live wallpaper for Windows 11
 
-![Paperwall — Spotify style](docs/screenshots/spotify.jpg)
+![Paperwall — Clip mode](docs/screenshots/clip.jpg)
 
 **Paperwall** is a lightweight live wallpaper that sits **under your desktop icons** and shows what is playing right now:
-a liquid album-cover background rendered on the GPU, soft light along the edges that breathes with the bass, and **synced song lyrics** ([LRCLIB](https://lrclib.net)) in thirteen modes.
+a liquid album-cover background rendered on the GPU, soft light along the edges that breathes with the bass, and **synced song lyrics** ([LRCLIB](https://lrclib.net)) in fourteen modes.
 It works with any player that reports its track to Windows (Spotify, Yandex Music, browsers, …).
 
 Built as a light replacement for Lively: about 2 % CPU and ~120 MB of RAM while music plays, and the wallpaper fully pauses when a game (or any maximized window) covers the desktop.
@@ -13,7 +13,7 @@ Built as a light replacement for Lively: about 2 % CPU and ~120 MB of RAM while 
 ## Features
 - Liquid cover shader, edge glow on the bass, smoke transition between tracks, flash on drops.
 - Synced lyrics from LRCLIB with an on-disk cache; when LRCLIB has several synced versions of a song, the timing most of them agree on is used. Words follow the singing pace of the song. If the voice is clearly heard to be off the lyrics, the offset is corrected and remembered for that song; otherwise use the − / + buttons.
-- Modes: **particles** (the cover made of 40 000 grains with depth), **horizon** (a land made of the last seconds of sound), scrolling lines, neon sign, karaoke, vinyl, spectrum ring, terminal, poster, duotone, flight (words from the depth), book, chat. **Auto** deals them like a shuffled deck: a new one for every song and again about once a minute, none repeats until all have been shown (modes that do not suit the tempo are skipped). Without lyrics you get the vinyl or the spectrum ring. You can pin a mode, also per artist.
+- Modes: **clip** (a lyric video made on the fly: every line is set as its own sheet of type, a camera flies between them and lands on the first sung word, the chorus gets its own colours from the cover), **particles** (the cover made of 40 000 grains with depth), **horizon** (a land made of the last seconds of sound), scrolling lines, neon sign, karaoke, vinyl, spectrum ring, terminal, poster, duotone, flight (words from the depth), book, chat. **Auto** deals them like a shuffled deck: a new one for every song and again about once a minute, none repeats until all have been shown (modes that do not suit the tempo are skipped). Without lyrics you get the vinyl or the spectrum ring. You can pin a mode, also per artist.
 - A player panel right on the wallpaper: cover, ⏮ ⏯ ⏭, seek bar (click and drag), lyrics timing − / +, next mode.
 - Clock, date and weather ([Open-Meteo](https://open-meteo.com)), snow / rain / fog.
 - Auto-pause: when the topmost window covers the desktop (a game, a maximized window) the renderer hides and uses almost no CPU.
@@ -25,6 +25,10 @@ Built as a light replacement for Lively: about 2 % CPU and ~120 MB of RAM while 
 
 ## Screenshots
 Taken in demo mode with an invented track and lyrics (`godot -- --demo --style=<style>`).
+
+| Clip: chorus | Clip: verse | Clip: ring |
+|---|---|---|
+| ![clip](docs/screenshots/clip.jpg) | ![clip](docs/screenshots/clip2.jpg) | ![clip](docs/screenshots/clip3.jpg) |
 
 | Particles | Horizon |
 |---|---|

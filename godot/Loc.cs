@@ -25,16 +25,16 @@ public static class Loc
             new[] { "DÉGAGÉ", "PLUTÔT DÉGAGÉ", "PARTIELLEMENT NUAGEUX", "COUVERT", "BROUILLARD", "BRUINE", "PLUIE", "NEIGE", "AVERSES", "AVERSES DE NEIGE", "ORAGE" }, "{d} {m}"),
     };
     // mode names and the few words on the dock
-    static readonly string[] ModeIds = { "spotify", "poster", "duo", "stack", "book", "chat", "neon", "karaoke", "vinyl", "terminal", "pulse", "grains", "horizon" };
+    static readonly string[] ModeIds = { "spotify", "poster", "duo", "stack", "book", "chat", "neon", "karaoke", "vinyl", "terminal", "pulse", "grains", "horizon", "clip" };
     static readonly System.Collections.Generic.Dictionary<string, (string[] modes, string[] words)> M = new()
     {
-        ["en"] = (new[] { "Lines", "Poster", "Duotone", "Flight", "Book", "Chat", "Neon", "Karaoke", "Vinyl", "Terminal", "Pulse", "Particles", "Horizon" }, new[] { "lyrics", "Lyrics earlier", "Lyrics later" }),
-        ["ru"] = (new[] { "Строки", "Постер", "Дуотон", "Полёт", "Книга", "Чат", "Неон", "Караоке", "Винил", "Терминал", "Пульс", "Частицы", "Горизонт" }, new[] { "текст", "Текст раньше", "Текст позже" }),
-        ["uz"] = (new[] { "Qatorlar", "Plakat", "Duoton", "Parvoz", "Kitob", "Chat", "Neon", "Karaoke", "Vinil", "Terminal", "Puls", "Zarralar", "Ufq" }, new[] { "matn", "Matn oldinroq", "Matn keyinroq" }),
-        ["tr"] = (new[] { "Satırlar", "Poster", "Duoton", "Uçuş", "Kitap", "Sohbet", "Neon", "Karaoke", "Plak", "Terminal", "Nabız", "Parçacıklar", "Ufuk" }, new[] { "söz", "Söz daha erken", "Söz daha geç" }),
-        ["es"] = (new[] { "Líneas", "Póster", "Duotono", "Vuelo", "Libro", "Chat", "Neón", "Karaoke", "Vinilo", "Terminal", "Pulso", "Partículas", "Horizonte" }, new[] { "letra", "Letra antes", "Letra después" }),
-        ["de"] = (new[] { "Zeilen", "Poster", "Duoton", "Flug", "Buch", "Chat", "Neon", "Karaoke", "Vinyl", "Terminal", "Puls", "Partikel", "Horizont" }, new[] { "Text", "Text früher", "Text später" }),
-        ["fr"] = (new[] { "Lignes", "Affiche", "Duotone", "Vol", "Livre", "Chat", "Néon", "Karaoké", "Vinyle", "Terminal", "Pouls", "Particules", "Horizon" }, new[] { "paroles", "Paroles plus tôt", "Paroles plus tard" }),
+        ["en"] = (new[] { "Lines", "Poster", "Duotone", "Flight", "Book", "Chat", "Neon", "Karaoke", "Vinyl", "Terminal", "Pulse", "Particles", "Horizon", "Clip" }, new[] { "lyrics", "Lyrics earlier", "Lyrics later" }),
+        ["ru"] = (new[] { "Строки", "Постер", "Дуотон", "Полёт", "Книга", "Чат", "Неон", "Караоке", "Винил", "Терминал", "Пульс", "Частицы", "Горизонт", "Клип" }, new[] { "текст", "Текст раньше", "Текст позже" }),
+        ["uz"] = (new[] { "Qatorlar", "Plakat", "Duoton", "Parvoz", "Kitob", "Chat", "Neon", "Karaoke", "Vinil", "Terminal", "Puls", "Zarralar", "Ufq", "Klip" }, new[] { "matn", "Matn oldinroq", "Matn keyinroq" }),
+        ["tr"] = (new[] { "Satırlar", "Poster", "Duoton", "Uçuş", "Kitap", "Sohbet", "Neon", "Karaoke", "Plak", "Terminal", "Nabız", "Parçacıklar", "Ufuk", "Klip" }, new[] { "söz", "Söz daha erken", "Söz daha geç" }),
+        ["es"] = (new[] { "Líneas", "Póster", "Duotono", "Vuelo", "Libro", "Chat", "Neón", "Karaoke", "Vinilo", "Terminal", "Pulso", "Partículas", "Horizonte", "Clip" }, new[] { "letra", "Letra antes", "Letra después" }),
+        ["de"] = (new[] { "Zeilen", "Poster", "Duoton", "Flug", "Buch", "Chat", "Neon", "Karaoke", "Vinyl", "Terminal", "Puls", "Partikel", "Horizont", "Clip" }, new[] { "Text", "Text früher", "Text später" }),
+        ["fr"] = (new[] { "Lignes", "Affiche", "Duotone", "Vol", "Livre", "Chat", "Néon", "Karaoké", "Vinyle", "Terminal", "Pouls", "Particules", "Horizon", "Clip" }, new[] { "paroles", "Paroles plus tôt", "Paroles plus tard" }),
     };
     public static string Mode(string l, string id) { int i = System.Array.IndexOf(ModeIds, id); return i < 0 ? id : M[l].modes[i]; }
     public static string Word(string l, int i) => M[l].words[i];

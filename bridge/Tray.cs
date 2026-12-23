@@ -6,7 +6,7 @@ using System.Windows.Forms;
 // Tray icon: wallpaper on/off, lyric style, language, autostart, exit. The menu is rebuilt when the language changes.
 static class Tray
 {
-    public static readonly string[] StyleIds = { "auto", "spotify", "poster", "duo", "stack", "book", "chat", "neon", "karaoke", "vinyl", "terminal", "pulse", "grains", "horizon" };
+    public static readonly string[] StyleIds = { "auto", "spotify", "poster", "duo", "stack", "book", "chat", "neon", "karaoke", "vinyl", "terminal", "pulse", "grains", "horizon", "clip" };
 
     static string GetStyle() => Cfg.Load()["style"]?.GetValue<string>() ?? "auto";
     static void SetStyle(string s) { Cfg.Set("style", s); Program.Log("lyric style: " + s); }

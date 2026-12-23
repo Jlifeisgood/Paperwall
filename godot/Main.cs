@@ -153,7 +153,7 @@ public partial class Main : Control
         bg.Material = mat; AddChild(bg);
         poster = new PosterLayer();
         styles["poster"] = poster; styles["duo"] = new DuoLayer(); styles["stack"] = new StackLayer(); styles["book"] = new BookLayer(); styles["chat"] = new ChatLayer(); styles["spotify"] = new SpotifyLayer();
-        styles["neon"] = new NeonLayer(); styles["karaoke"] = new KaraokeLayer(); styles["vinyl"] = new VinylLayer(); styles["terminal"] = new TerminalLayer(); styles["pulse"] = new PulseLayer(); styles["grains"] = new GrainsLayer(); styles["horizon"] = new HorizonLayer();
+        styles["neon"] = new NeonLayer(); styles["karaoke"] = new KaraokeLayer(); styles["vinyl"] = new VinylLayer(); styles["terminal"] = new TerminalLayer(); styles["pulse"] = new PulseLayer(); styles["grains"] = new GrainsLayer(); styles["horizon"] = new HorizonLayer(); styles["clip"] = new ClipLayer();
         foreach (var s in styles.Values) { s.Engine = engine; s.SetAnchorsPreset(LayoutPreset.FullRect); s.Modulate = new Color(1, 1, 1, 0); AddChild(s); s.Visible = false; s.SetProcess(false); }
         ApplyStyle();
         precip = new PrecipLayer(); precip.SetAnchorsPreset(LayoutPreset.FullRect); AddChild(precip);
@@ -276,7 +276,7 @@ public partial class Main : Control
         if (Time.GetTicksMsec() > trimAt) { trimAt = Time.GetTicksMsec() + (gamePaused ? 60000.0 : 10000.0); GC.Collect(); EmptyWorkingSet(System.Diagnostics.Process.GetCurrentProcess().Handle); }   // also while paused: that is when a game needs the memory
         if (byeAt != 0) { Bye(); return; } if (gamePaused) return;
         float dt = (float)delta; Moments(dt); tm += dt * (1 - 0.6f * calm);
-        { float ta = (playing && !noMusic && !clockDuringSong) ? 0f : 1f; clockA += (ta - clockA) * Math.Min(1f, dt * 3f); bool see = clockA > 0.01f; if (clock.Visible != see) clock.Visible = see; if (see && Math.Abs(clockA - clockShown) > 0.002f) { clockShown = clockA; clock.Modulate = new Color(1, 1, 1, clockA); } }
+        { float ta = (playing && !noMusic && !clockDuringSong) ? 0f : 1f; clockA += (ta - clockA) * Math.Min(1f, dt * 3f); bool see = clockA > 0.01f; ClipLayer.Aside = clock.Show ? clockA : 0; if (style == "clip" && clock.Dark != ClipLayer.DarkInk) clock.Dark = ClipLayer.DarkInk; if (clock.Visible != see) clock.Visible = see; if (see && Math.Abs(clockA - clockShown) > 0.002f) { clockShown = clockA; clock.Modulate = new Color(1, 1, 1, clockA); } }
         if (noMusic) { if (Time.GetTicksMsec() > paletteAt) { paletteAt = Time.GetTicksMsec() + 2000; IdlePalette(); } Put(uHas, false); idleApplied = true; }
         else if (idleApplied) { Put(uHas, curTex != null); idleApplied = false; paletteAt = 0; }
         double nowU = Time.GetUnixTimeFromSystem() * 1000, cp = playing ? posS + Math.Max(0, nowU - posAtMs) / 1000.0 : posS; if (endS > 0) cp = Math.Min(cp, endS);

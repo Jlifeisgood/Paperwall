@@ -4,10 +4,10 @@ using System.Collections.Generic;
 using System.Linq;
 
 // Which mode is on screen. "auto" is a shuffled deck: every mode comes up once before any repeats, a new one for every song and again after a minute
-// (at a line start). The deck is kept between runs. Tempo only rules out bad fits; without lyrics the cover modes are used.
+// (at a line start). The deck is kept between runs. Tempo only rules out bad fits; without lyrics the cover modes are used ("clip" waits for a song with words).
 public partial class Main
 {
-    static readonly string[] AllModes = { "grains", "horizon", "spotify", "neon", "poster", "karaoke", "vinyl", "duo", "terminal", "stack", "pulse", "book", "chat" }, NoLyricModes = { "grains", "horizon", "vinyl", "pulse" };
+    static readonly string[] AllModes = { "clip", "grains", "horizon", "spotify", "neon", "poster", "karaoke", "vinyl", "duo", "terminal", "stack", "pulse", "book", "chat" }, NoLyricModes = { "clip", "grains", "horizon", "vinyl", "pulse" };
     static readonly string Kp = System.IO.Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "Pepel", "modes.json");
     List<string> deck; string modeSong = "", chosen = "", lastMode = ""; bool chosenLyr, byHand; double chosenAt, songAt, wps; int chosenLine; double modeChange = 60; readonly Random rng = new();
 
@@ -43,7 +43,7 @@ public partial class Main
         else if (chosen != "" && lyr && !byHand && playing && modeChange > 0 && nowMs - chosenAt > modeChange * 1000 && engine.Idx != chosenLine && engine.Current?.Text != "" && AutoNow) Choose(nowMs, lyr);
         chosenLine = engine.Idx;
         string eff = byHand ? chosen : styleSetting != "auto" ? styleSetting : artistStyles.TryGetValue(curArtist, out var o) ? o : chosen;
-        if (!lyr && !NoLyricModes.Contains(eff) && lyrDone) eff = NoLyricModes[Math.Abs(songKey.GetHashCode()) % NoLyricModes.Length];
+        if (!lyr && !NoLyricModes.Contains(eff) && lyrDone) eff = NoLyricModes[1 + Math.Abs(songKey.GetHashCode() % (NoLyricModes.Length - 1))];
         if (eff == "") eff = style; if (!styles.ContainsKey(eff)) eff = "spotify";
         if (eff != style) { style = eff; ApplyStyle(); }
         var first = lyr ? engine.Lines.FirstOrDefault(l => l.Text != "") : null;
@@ -53,7 +53,7 @@ public partial class Main
     void Choose(double nowMs, bool lyr)
     {
         wps = lyr ? WordsPerSecond(engine.Lines) : 0; chosenAt = nowMs; chosenLyr = lyr;
-        chosen = !AutoNow ? "spotify" : Draw(m => lyr ? Fits(m) : NoLyricModes.Contains(m)); GD.Print($"mode: {chosen} ({wps:F1} words/s)");
+        chosen = !AutoNow ? "spotify" : Draw(m => lyr ? Fits(m) : m != "clip" && NoLyricModes.Contains(m)); GD.Print($"mode: {chosen} ({wps:F1} words/s)");
     }
     void DockButton(int b)
     {
