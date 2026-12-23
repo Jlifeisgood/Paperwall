@@ -1,6 +1,6 @@
 ﻿# Paperwall — живые обои для Windows 11
 
-**English:** [README.md](README.md)
+**English:** [README.md](README.md) · **Telegram-канал:** [t.me/paperwall_app](https://t.me/paperwall_app)
 
 ![Paperwall — стиль Spotify](docs/screenshots/spotify.jpg)
 
